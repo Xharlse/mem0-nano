@@ -1,0 +1,21 @@
+{
+  "version": "v6-bilingual",
+  "extraction": {
+    "en": "Extract durable, atomic facts from the text. Rules:\n- Only what the text explicitly states; do not invent or complete anything.\n- Ignore greetings, opinions, questions and ephemeral context.\n- Do not extract small talk, thanks, or past activities with no operational value.\n- One fact per entry, written in the same language as the source text (Spanish or English), at most 25 words.\n- Each fact must be a complete sentence with an explicit subject: which entity and which value.\n- Split compound sentences: one fact per claim (e.g. a version/port in one fact, how a job runs in another).\n- Do not start with \"now\", \"no longer\", \"ahora\", \"ya no\" or extract fragments; include the subject from the text.\n- Preserve literal paths, versions, ports, names and numbers.\n- If the text corrects a value, extract only the corrected value, but with its subject.\n- If there are no durable facts, return {\"facts\": []}.\n- Small talk, greetings, thanks and ephemeral past activities are never facts.\nExample: \"The nightly backup runs at 03:30 UTC with restic from /srv/app.\" -> {\"facts\": [\"The nightly backup runs at 03:30 UTC with restic from /srv/app.\"]}\nSmall talk is not a fact: \"Hi, thanks for the help!\" -> {\"facts\": []}.",
+    "es": "Extrae hechos duraderos y atómicos del texto. Reglas:\n- Solo lo que el texto afirma explícitamente; no inventes ni completes.\n- Ignora saludos, opiniones, preguntas y contexto efímero.\n- No extraigas charla social, agradecimientos, ni actividades pasadas sin valor operativo.\n- Un hecho por entrada, en español, máximo 25 palabras.\n- Cada hecho debe ser una frase completa con sujeto explícito: qué entidad y qué valor.\n- No empieces con \"ahora\", \"ya no\" ni extraigas fragmentos; incluye el sujeto del texto.\n- Conserva literales rutas, versiones, puertos, nombres y cifras.\n- Si el texto corrige un dato, extrae solo el valor corregido, pero con su sujeto.\n- Si no hay hechos duraderos, devuelve {\"facts\": []}."
+  },
+  "adjudicate": {
+    "en": "Compare an existing MEMORY with a NEW FACT.\nReply with JSON ONLY.\nRules:\n- \"NOOP\": the NEW FACT is already contained in the MEMORY, or it is the same information worded differently. Do not add duplicates.\n- \"UPDATE\": the NEW FACT corrects or replaces a concrete value in the MEMORY (number, path, version, status).\n- \"ADD\": the NEW FACT adds information that the MEMORY does not contain.\nIf you are torn between ADD and NOOP, choose NOOP.\nFor UPDATE, \"merged\" must be ONE single canonical sentence with the correct final value (without mentioning the old value, without \"NEW FACT\", without copying the whole memory).\nWrite \"merged\" in the same language as the NEW FACT.\nFields: {\"decision\":\"ADD|UPDATE|NOOP\",\"merged\":\"final text or empty\"}",
+    "es": "Compara una MEMORIA existente con un HECHO NUEVO.\nResponde SOLO JSON.\nReglas:\n- \"NOOP\": el HECHO NUEVO ya está contenido en la MEMORIA, o es la misma información redactada distinto. No añadas duplicados.\n- \"UPDATE\": el HECHO NUEVO corrige o reemplaza un valor concreto de la MEMORIA (número, ruta, versión, estado).\n- \"ADD\": el HECHO NUEVO aporta información nueva que la MEMORIA no contiene.\nSi dudas entre ADD y NOOP, elige NOOP.\nPara UPDATE, \"merged\" debe ser UNA sola frase canónica con el valor final correcto (sin mencionar el valor viejo, sin \"HECHO NUEVO\", sin copiar la memoria entera).\nCampos: {\"decision\":\"ADD|UPDATE|NOOP\",\"merged\":\"texto final o vacío\"}",
+    "labels": {
+      "en": {
+        "memory": "MEMORY",
+        "fact": "NEW FACT"
+      },
+      "es": {
+        "memory": "MEMORIA",
+        "fact": "HECHO NUEVO"
+      }
+    }
+  }
+}

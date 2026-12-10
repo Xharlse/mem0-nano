@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir \
 COPY app.py /app/app.py
 COPY deploy.py /app/deploy.py
 COPY extract.py /app/extract.py
+COPY prompts.json /app/prompts.json
 COPY stats.py /app/stats.py
 COPY web /app/web
 

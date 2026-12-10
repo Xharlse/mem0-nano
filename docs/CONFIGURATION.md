@@ -97,6 +97,36 @@ bootstrap_allowed = false
 missing but `.env` already holds a token, `config.py apply` migrates it
 into the secret file (one-time, production only).
 
+## Prompt customization (`prompts.json`)
+
+Extraction and adjudication prompts live in `prompts.json` at the repo root
+(copied into the API image as `/app/prompts.json`). Shape:
+
+```json
+{
+  "version": "v6-bilingual",
+  "extraction": { "en": "...", "es": "..." },
+  "adjudicate": {
+    "en": "...",
+    "es": "...",
+    "labels": {
+      "en": { "memory": "MEMORY", "fact": "NEW FACT" },
+      "es": { "memory": "MEMORIA", "fact": "HECHO NUEVO" }
+    }
+  }
+}
+```
+
+- Point `EXTRACT_PROMPTS_FILE` at an alternate file to override the default
+  `prompts.json` next to `extract.py`. An explicit file must exist and contain
+  every required key; invalid JSON or a missing key fails startup with a clear
+  error. If the default file is missing, the builtin prompt constants in
+  `extract.py` act as fallback.
+- `EXTRACT_PROMPT_VERSION` (env) wins over the JSON `version` when set.
+- `EXTRACT_PROMPT_LANG=auto|es|en` still selects the language prompt.
+- Changing prompts requires rebuilding/recreating the API container
+  (`./scripts/up.sh`); the file is loaded at import time, not per request.
+
 ## Standalone reset
 
 `./scripts/reset-standalone.sh --yes` archives `mem0_data-standalone` to

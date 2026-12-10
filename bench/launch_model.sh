@@ -55,6 +55,7 @@ docker run -d --name mem0-bench-api \
   -v "${ROOT}/app.py:/app/app.py:ro" \
   -v "${ROOT}/deploy.py:/app/deploy.py:ro" \
   -v "${ROOT}/extract.py:/app/extract.py:ro" \
+  -v "${ROOT}/prompts.json:/app/prompts.json:ro" \
   -v "${ROOT}/stats.py:/app/stats.py:ro" \
   -v "${ROOT}/web:/app/web:ro" \
   "$IMAGE_API" >/dev/null
