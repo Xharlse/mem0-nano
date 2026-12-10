@@ -1,0 +1,9 @@
+{
+  "generated": "example",
+  "notes": "Example taxonomy map with synthetic ids. Copy it to taxonomy-map.json (gitignored), fill in real memory ids and project labels, then pass --map to migrate_taxonomy.py. user_id stays unchanged; project is metadata.",
+  "map": {
+    "00000000-0000-4000-8000-000000000001": {"project": "proj-mem0", "reason": "Mem0 MCP bridge configuration"},
+    "00000000-0000-4000-8000-000000000002": {"project": "proj-mem0", "reason": "POST /add endpoint extraction bug"},
+    "00000000-0000-4000-8000-000000000003": {"project": "proj-mem0", "reason": "Memory workflow conventions"}
+  }
+}

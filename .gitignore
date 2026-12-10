@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.bak
+__pycache__/
+*.pyc
+.pytest_cache/
+mem0_data/
+llama_models/*.gguf
+*.tgz
+.audit-backup-*/
+backups/
+bench/results/
+bench/taxonomy-map.json
+bench/taxonomy-map-2026*.json

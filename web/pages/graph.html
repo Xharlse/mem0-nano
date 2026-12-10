@@ -1,0 +1,18 @@
+<h1>Revision chain</h1>
+<p class="muted">Lineage of a memory: the active row and the history it superseded. The <code>?id=</code> link still works.</p>
+<div id="status" role="status"></div>
+<div class="card" style="padding:12px 14px">
+  <label for="uid">User</label>
+  <input id="uid" type="text" data-user-input style="width:100%;max-width:320px">
+  <div class="row">
+    <button id="latest" class="btn" type="button">Load the most recent active memory</button>
+  </div>
+  <label for="mid">Memory ID</label>
+  <input id="mid" type="text" placeholder="xxxxxxxx-xxxx-..." style="width:100%">
+  <div class="row">
+    <button id="load" class="btn primary" type="button">View chain (lineage)</button>
+    <button id="copy" class="btn" type="button" disabled>Copy ID</button>
+    <a id="map-link" class="btn" href="/ui/map" hidden>View on the map</a>
+  </div>
+</div>
+<div id="chain"></div>

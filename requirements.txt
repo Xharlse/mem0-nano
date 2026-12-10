@@ -1,0 +1,6 @@
+# Pinned for reproducibility (mirrors the Dockerfile). Revisit intentionally.
+fastapi==0.165.2
+uvicorn==0.56.0
+httpx==0.29.0
+mem0ai==2.2.1
+chromadb==1.5.9

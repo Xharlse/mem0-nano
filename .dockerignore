@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+__pycache__/
+*.pyc
+mem0_data/
+backups/
+*.tgz
+bench/results/
+llama_models/

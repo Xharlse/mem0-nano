@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""API integration tests against a bench instance (never production).
+
+Run with a fresh bench API:
+  EXTRACT_MODE=own bench/launch_model.sh lfm3-1.7b
+  MEM0_TEST_API=1 python3 -m unittest bench.tests.test_api -v
+  MEM0_TEST_API=1 MEM0_TEST_LLM=1 python3 -m unittest bench.tests.test_api -v  # + LLM case
+"""
+import json
+import os
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+API = os.environ.get("MEM0_TEST_URL", "http://127.0.0.1:18000")
+KEY = os.environ.get("MEM0_TEST_API_KEY", "")
+
+
+def req(method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    if KEY:
+        headers["Authorization"] = f"Bearer {KEY}"
+    r = urllib.request.Request(API + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(r, timeout=300) as resp:
+            return resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def add(text, infer=False, user="apitest"):
+    status, r = req("POST", "/add", {"text": text, "infer": infer, "user_id": user})
+    assert status in (200, 202), r
+    tid = r["task_id"]
+    while True:
+        _, t = req("GET", f"/tasks/{tid}")
+        task = t["task"]
+        if task.get("status") in ("completed", "failed", "error"):
+            break
+        time.sleep(0.5)
+    assert task.get("status") == "completed", task
+    return task
+
+
+@unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1",
+                     "set MEM0_TEST_API=1 against a bench API")
+class TestApiFast(unittest.TestCase):
+    def setUp(self):
+        self.user = f"apitest{int(time.time() * 1000)}_{self.id().split('.')[-1]}"
+        self.a = add(f"El puerto de {self.user} es 8000.", user=self.user)["events"][0]["id"]
+        self.b = add(f"El puerto de {self.user} es 9000.", user=self.user)["events"][0]["id"]
+        self.c = add(f"El puerto de {self.user} es 7000.", user=self.user)["events"][0]["id"]
+
+    def test_root_and_graph(self):
+        status, r = req("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertEqual(r.get("service"), "mem0-nano-api")
+        self.assertIn("graph_viewer", r.get("endpoints", {}))
+        self.assertEqual(r.get("ui"), "/ui")
+        with urllib.request.urlopen(API + "/ui/graph", timeout=30) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/html", resp.headers.get_content_type())
+            self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+            html = resp.read().decode("utf-8")
+        # shared shell: brand, tabs and server-injected token
+        self.assertIn("mem0-nano", html)
+        self.assertIn('data-nav="/ui"', html)
+        self.assertIn('data-nav="/ui/memories"', html)
+        self.assertIn('data-nav="/ui/graph"', html)
+        self.assertIn('data-nav="/ui/map"', html)
+        self.assertIn('data-nav="/ui/docs"', html)
+        self.assertIn("__MEM0_TOKEN__", html)
+        self.assertNotIn("__PAGE_CONTENT__", html)
+        self.assertNotIn("__TOKEN_JSON__", html)
+        with urllib.request.urlopen(API + "/ui/static/graph.js", timeout=30) as resp:
+            self.assertEqual(resp.status, 200)
+            js = resp.read().decode("utf-8")
+        self.assertIn("/lineage", js)
+        self.assertIn("scrollIntoView", js)
+        with urllib.request.urlopen(API + "/ui/static/common.js", timeout=30) as resp:
+            common_js = resp.read().decode("utf-8")
+        self.assertIn("localStorage", common_js)
+        # Single-user private deployment: the server-embedded token wins;
+        # a saved manual token must not shadow it (that caused UI 401s).
+        self.assertIn("embeddedToken", common_js)
+        self.assertIn("embeddedToken() || manualToken()", common_js)
+
+    def test_ui_pages_and_redirects(self):
+        for path in ("/ui", "/ui/memories", "/ui/docs"):
+            with urllib.request.urlopen(API + path, timeout=30) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("text/html", resp.headers.get_content_type())
+                self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+        import urllib.error as _ue
+
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = urllib.request.build_opener(_NoRedirect)
+        for old, new in (("/graph?id=abc", "/ui/graph?id=abc"),
+                         ("/map?focus=abc", "/ui/map?focus=abc")):
+            try:
+                opener.open(API + old, timeout=30)
+                self.fail(f"{old} did not redirect")
+            except _ue.HTTPError as e:
+                self.assertEqual(e.code, 307)
+                self.assertEqual(e.headers.get("Location"), new)
+
+    def test_stats_and_auth(self):
+        if KEY:
+            req_noauth = urllib.request.Request(API + "/stats")
+            try:
+                urllib.request.urlopen(req_noauth, timeout=30)
+                self.fail("/stats without a token did not return 401")
+            except urllib.error.HTTPError as e:
+                self.assertEqual(e.code, 401)
+        status, s = req("GET", f"/stats?user_id={self.user}")
+        self.assertEqual(status, 200)
+        result = s["result"]
+        _, lst = req("GET", f"/memories?user_id={self.user}&limit=500&include_superseded=true")
+        listed = len(lst["result"]["results"])
+        self.assertEqual(result["totals"]["memories"], listed)
+        self.assertEqual(result["scanned"], listed)
+        self.assertIn("truncated", result)
+        self.assertIn("quality", result)
+        self.assertIn("tasks", result)
+        self.assertEqual(result["user_id"], self.user)
+
+    def test_map_and_graph_data(self):
+        with urllib.request.urlopen(API + "/ui/map", timeout=30) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/html", resp.headers.get_content_type())
+            self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+            html = resp.read().decode("utf-8")
+        self.assertIn("__MEM0_TOKEN__", html)
+        self.assertIn('id="zin"', html)
+        self.assertIn('id="zout"', html)
+        self.assertIn('id="zreset"', html)
+        self.assertIn("map-frame", html)  # map inside a frame
+        self.assertNotIn("yaw+=0.0012", html)  # no automatic rotation
+        with urllib.request.urlopen(API + "/ui/static/map.js", timeout=30) as resp:
+            self.assertEqual(resp.status, 200)
+            js = resp.read().decode("utf-8")
+        self.assertIn("/graph/data", js)
+        self.assertIn("ResizeObserver", js)
+        self.assertNotIn("yaw+=0.0012", js)  # no automatic rotation
+        status, r = req("GET", f"/graph/data?user_id={self.user}")
+        self.assertEqual(status, 200)
+        nodes = {n["id"]: n for n in r["result"]["nodes"]}
+        self.assertIn(self.a, nodes)
+        # enriched provenance on memory nodes
+        self.assertIn("host", nodes[self.a])
+        self.assertIn("agent", nodes[self.a])
+        self.assertIn("created_at", nodes[self.a])
+        edges = r["result"]["edges"]
+        self.assertTrue(any(e["type"] == "entity" for e in edges))
+        self.assertTrue(r["result"]["clusters"])
+
+    def test_as_of_invalid_422(self):
+        self.assertEqual(req("GET", f"/memories?user_id={self.user}&as_of=garbage")[0], 422)
+        self.assertEqual(req("POST", "/search",
+                             {"query": "puerto", "user_id": self.user, "as_of": "garbage"})[0], 422)
+
+    def test_patch_invariants(self):
+        s, _ = req("PATCH", f"/memories/{self.b}", {"metadata": {"supersedes": self.a}})
+        self.assertEqual(s, 400)
+        s, _ = req("PATCH", f"/memories/{self.b}", {"metadata": {"status": "superseded"}})
+        self.assertEqual(s, 400)
+        s, _ = req("PATCH", f"/memories/{self.b}",
+                   {"metadata": {"valid_from": "2027-01-01T00:00:00Z",
+                                 "valid_until": "2026-01-01T00:00:00Z"}})
+        self.assertEqual(s, 400)
+        s, _ = req("PATCH", f"/memories/{self.b}", {"supersedes": self.a})
+        self.assertEqual(s, 200)
+        s, _ = req("PATCH", f"/memories/{self.c}", {"supersedes": self.a})
+        self.assertEqual(s, 409)  # fork
+        s, _ = req("PATCH", f"/memories/{self.a}", {"metadata": {"status": "active"}})
+        self.assertEqual(s, 409)  # cannot reactivate retired row
+        s, _ = req("PATCH", f"/memories/{self.a}", {"text": f"El puerto de {self.user} es 8001."})
+        self.assertEqual(s, 409)  # cannot rewrite retired row
+
+    def test_text_only_bumps_rev_and_lineage_fields(self):
+        s, _ = req("PATCH", f"/memories/{self.c}", {"text": f"El puerto de {self.user} es 7001."})
+        self.assertEqual(s, 200)
+        _, r = req("GET", f"/memories/{self.c}")
+        self.assertEqual(int(r["result"]["metadata"].get("rev") or 1), 2)
+        s, _ = req("PATCH", f"/memories/{self.b}", {"supersedes": self.a})
+        self.assertEqual(s, 200)
+        _, lin = req("GET", f"/memories/{self.b}/lineage")
+        self.assertIn("truncated", lin["result"])
+        self.assertEqual(lin["result"]["warnings"], [])
+        self.assertEqual([n["status"] for n in lin["result"]["chain"]],
+                         ["superseded", "active"])
+
+    def test_offset_pagination(self):
+        _, r1 = req("GET", f"/memories?user_id={self.user}&limit=2&offset=0&include_superseded=true")
+        _, r2 = req("GET", f"/memories?user_id={self.user}&limit=2&offset=2&include_superseded=true")
+        self.assertEqual(len(r1["result"]["results"]), 2)
+        self.assertEqual(len(r2["result"]["results"]), 1)
+
+
+@unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
+                     and os.environ.get("MEM0_TEST_LLM") == "1",
+                     "set MEM0_TEST_API=1 MEM0_TEST_LLM=1 against a bench API with LLM")
+class TestApiLlm(unittest.TestCase):
+    def test_correction_across_chunk_boundary(self):
+        user = f"overlap{int(time.time() * 1000)}"
+        filler = ("Durante la reunión se revisó el estado general del equipo sin "
+                  "llegar a decisiones concretas. " * 12)
+        paras = [filler] * 4 + [
+            f"El túnel de administración de {user} escucha en 127.0.0.1:8000 con lfm3-1.7b."
+        ] + [f"Corrección del túnel de {user}: ya no escucha en 8000; "
+             f"ahora escucha en 127.0.0.1:8787."]
+        text = "\n\n".join(paras)
+        add(text, infer=True, user=user)
+        rows = req("GET", f"/memories?user_id={user}&limit=50")[1]["result"]["results"]
+        tunnel = [m for m in rows if "túnel" in m["memory"]]
+        self.assertEqual(len(tunnel), 1, tunnel)
+        self.assertIn("8787", tunnel[0]["memory"])
+        self.assertIn("túnel de administración", tunnel[0]["memory"])
+
+
+if __name__ == "__main__":
+    unittest.main()

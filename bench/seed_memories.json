@@ -1,0 +1,32 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "memory": "User's laptop (Linux) Mem0 MCP bridge is configured with script ~/.local/bin/mem0_mcp_bridge.py (uv, mcp<2), token at ~/.config/mem0/token (0600); OpenCode mcp.mem0 and Hermes mcp_servers.mem0 point to the same script (Hermes filters env, so the token is read from that file).",
+    "metadata": {
+      "host": "laptop",
+      "tags": "infra,mem0,opencode,hermes,linux",
+      "agent": "opencode",
+      "os": "linux"
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "memory": "User's POST /add endpoint returned 202 but did not index because the extraction prompt exceeded ctx-size 8192 of lfm3-1.7b; fixed by increasing to 12288 and adding chunking with an infer=False fallback. /add is asynchronous (~25-40 s).",
+    "metadata": {
+      "tags": "mem0,bugfix,server",
+      "os": "linux",
+      "agent": "opencode",
+      "host": "server"
+    }
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "memory": "Flujo de uso de memoria mem0 en OpenCode y Hermes: usar /mem para guardar un hecho atomico y /rec para recuperar recuerdos. La skill mem0-memoria esta replicada en ~/.hermes/skills/productivity/mem0-memory. Ciclo recomendado: resumir, deduplicar, guardar, verificar con task_status, y buscar/sintetizar antes de responder.",
+    "metadata": {
+      "tags": "mem0,opencode,hermes,workflow",
+      "host": "laptop",
+      "os": "linux",
+      "agent": "opencode"
+    }
+  }
+]

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>__PAGE_TITLE__ · mem0-nano</title>
+<link rel="stylesheet" href="/ui/static/app.css?v=__ASSET_VER__">
+<script>window.__MEM0_TOKEN__=__TOKEN_JSON__;window.__ASSET_VER__="__ASSET_VER__";</script>
+</head><body>
+<header class="topbar">
+  <a class="brand" href="/ui">mem0-nano</a>
+  <nav class="tabs" aria-label="Primary">
+    <a data-nav="/ui" href="/ui">Dashboard</a>
+    <a data-nav="/ui/memories" href="/ui/memories">Memories</a>
+    <a data-nav="/ui/graph" href="/ui/graph">Graph</a>
+    <a data-nav="/ui/map" href="/ui/map">Map</a>
+    <a data-nav="/ui/docs" href="/ui/docs">Docs</a>
+  </nav>
+  <span class="health" title="Service status"><span id="health-dot" class="dot"></span><span id="health-text">…</span></span>
+  <button id="token-btn" class="btn ghost" type="button">Token</button>
+</header>
+<main class="wrap">
+__PAGE_CONTENT__
+</main>
+<footer class="foot">mem0-nano · read-only · REST API with Bearer auth · this UI does not write memories</footer>
+<dialog id="token-dialog" aria-labelledby="token-title">
+  <form method="dialog" id="token-form">
+    <h2 id="token-title">Access token</h2>
+    <p class="muted">The server embeds the token in this page automatically (access via tailnet/localhost only): you don't need to paste anything. A token saved here is only used if a server embeds none.</p>
+    <label for="token-input">MEM0_API_KEY</label>
+    <input id="token-input" type="password" autocomplete="off" placeholder="Paste your token here">
+    <div class="row">
+      <button type="submit" class="btn primary" id="token-save">Save</button>
+      <button type="button" class="btn" id="token-clear">Use the server's token</button>
+      <button type="button" class="btn ghost" id="token-cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<script src="/ui/static/common.js?v=__ASSET_VER__"></script>
+<script src="/ui/static/charts.js?v=__ASSET_VER__"></script>
+__PAGE_SCRIPT_TAG__
+</body></html>

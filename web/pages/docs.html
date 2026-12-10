@@ -1,0 +1,113 @@
+<h1>Documentation · mem0-nano</h1>
+<p class="muted">mem0-nano is a persistent memory service for agents: FastAPI + Mem0 + Chroma, with the extraction LLM behind llama.cpp. This interface is read-only; agents write through the API/MCP.</p>
+
+<h3>Index</h3>
+<p><a href="#architecture">Architecture</a> · <a href="#quickstart">Quickstart</a> · <a href="#endpoints">Endpoints</a> · <a href="#temporal">Temporal model</a> · <a href="#map">Honest map</a> · <a href="#security">Security</a> · <a href="#operations">Operations</a> · <a href="#limits">Limits</a></p>
+
+<details open id="architecture"><summary>Architecture</summary>
+<pre>Client (OpenCode / Hermes / MCP bridge)
+        │  Bearer MEM0_API_KEY
+        ▼
+mem0-nano-api (FastAPI, app.py; compose service: api) ──► sequential write queue (tasks.db)
+        │                          │
+        ├─ extract.py (own pipeline, EXTRACT_MODE=own)
+        ├─ stats.py  (dashboard aggregates)
+        └─ web/      (UI /ui/*: dashboard, memories, graph, map, docs)
+        │
+mem0-nano-llamacpp (llama.cpp router: lfm3-1.7b extraction + nomic-embed-text-v1.5 embeddings)
+        │
+Chroma in ./mem0_data (personal_memory collection)</pre>
+<p>No new services and no build step: the HTML/CSS/JS lives in <code>web/</code> and is served by the API itself. Each tab is a real URL under <code>/ui</code> with a common header.</p>
+</details>
+
+<details id="quickstart"><summary>Quickstart and environment variables</summary>
+<pre>docker compose up -d --build
+curl http://127.0.0.1:8000/health
+# UI: http://127.0.0.1:8000/ui   (prod tailnet: https://&lt;host&gt;.ts.net:8443/ui)</pre>
+<table>
+<tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
+<tr><td><code>MEM0_API_KEY</code></td><td>empty = no auth</td><td>Bearer token required everywhere except <code>/health</code></td></tr>
+<tr><td><code>EXTRACT_MODE</code></td><td><code>mem0</code> (prod: <code>own</code>)</td><td><code>own</code> = short custom pipeline + deterministic dedupe</td></tr>
+<tr><td><code>EXTRACT_SUPERSEDE</code></td><td><code>chain</code></td><td><code>chain</code> is append-only; <code>inplace</code> is the rollback</td></tr>
+<tr><td><code>ENTITY_BOOST</code></td><td><code>0</code></td><td>Entity boost in search (measured: it doesn't help)</td></tr>
+<tr><td><code>TEMPORAL_RECONCILE</code></td><td><code>1</code></td><td>Repairs chain links on writes</td></tr>
+<tr><td><code>LLM_MODEL</code> / <code>EMBED_MODEL</code></td><td><code>lfm3-1.7b</code> / <code>nomic-embed-text-v1.5</code></td><td>Router presets in <code>llama_models/models.ini</code></td></tr>
+</table>
+</details>
+
+<details id="endpoints"><summary>Endpoints</summary>
+<table>
+<tr><th>Method and path</th><th>Auth</th><th>Purpose</th></tr>
+<tr><td><code>GET /</code></td><td>no</td><td>JSON summary of the service (includes <code>"ui": "/ui"</code>)</td></tr>
+<tr><td><code>GET /health</code></td><td>no</td><td>Liveness + <code>auth_enabled</code></td></tr>
+<tr><td><code>GET /ready</code></td><td>yes</td><td>Router, LLM, embeddings, and Chroma</td></tr>
+<tr><td><code>GET /ui</code> · <code>/ui/memories</code> · <code>/ui/graph</code> · <code>/ui/map</code> · <code>/ui/docs</code></td><td>page</td><td>Web interface (token embedded if you come from tailnet/localhost)</td></tr>
+<tr><td><code>GET /ui/static/*</code></td><td>no</td><td>CSS/JS versioned by hash; no secrets</td></tr>
+<tr><td><code>GET /stats?user_id=</code></td><td>yes</td><td>Dashboard aggregates (totals, by project/host/agent, quality, tasks)</td></tr>
+<tr><td><code>POST /add</code></td><td>yes</td><td>Queues a write; responds 202 + <code>task_id</code> (<code>infer=false</code> stores literally, <code>true</code> extracts)</td></tr>
+<tr><td><code>GET /tasks/{id}</code></td><td>yes</td><td>Status of a write</td></tr>
+<tr><td><code>POST /search</code></td><td>yes</td><td>Semantic search (project/host/agent/tag filters, <code>as_of</code>, <code>include_superseded</code>)</td></tr>
+<tr><td><code>GET /memories</code></td><td>yes</td><td>Listing with filters and <code>offset</code></td></tr>
+<tr><td><code>GET /memories/{id}/lineage</code></td><td>yes</td><td>Full revision chain (+ <code>truncated</code>/<code>warnings</code>)</td></tr>
+<tr><td><code>PATCH /memories/{id}</code></td><td>yes</td><td>Edit / supersede with invariants (400/409)</td></tr>
+<tr><td><code>GET /graph/data</code></td><td>yes</td><td>Map nodes/edges (no invented relationships)</td></tr>
+<tr><td><code>GET /graph</code> · <code>GET /map</code></td><td>page</td><td>307 to <code>/ui/graph</code> and <code>/ui/map</code> (compatibility)</td></tr>
+</table>
+</details>
+
+<details id="temporal"><summary>Temporal model (revision chain)</summary>
+<p>Every correction is append-only: the old row becomes <code>superseded</code> (with <code>superseded_by</code> and <code>valid_until</code>) and the new one is born <code>active</code> with <code>supersedes</code>, <code>rev+1</code>, and <code>valid_from</code>. Nothing is silently rewritten, and the history remains queryable.</p>
+<ul>
+<li><code>status</code>: <code>active</code> | <code>superseded</code>. Legacy rows without <code>status</code> count as active (no mass backfill).</li>
+<li><code>as_of=&lt;ISO8601&gt;</code> in <code>/search</code> and <code>/memories</code>: only what was valid at that instant; invalid date → 422.</li>
+<li><code>GET /memories/{id}/lineage</code>: ordered chain with the status, rev, and dates of each revision.</li>
+<li>PATCH with invariants: do not reactivate retired rows, no forks (409), dates in order, <code>superseded</code> requires a link and a date.</li>
+<li>Entities: deterministic literals from the text (paths, ports, URLs, versions, flags) in <code>metadata.entities</code>; never relationships invented by an LLM.</li>
+</ul>
+</details>
+
+<details id="map"><summary>Honest map</summary>
+<p>The <code>/ui/map</code> constellation shows only what already exists:</p>
+<ul>
+<li>Real golden <code>supersedes</code> edges from the temporal chain.</li>
+<li>Memory ↔ entity edges with weight <code>1/√df</code> (rare literals weigh more).</li>
+<li>Clusters by project (real project names, nothing invented).</li>
+</ul>
+<p>The force simulation sleeps once the layout settles (260-step budget) and never rotates on its own: it only moves with your drag. Zoom with pinch/scroll or the <code>−</code>/<code>+</code> buttons, and "Reset view".</p>
+</details>
+
+<details id="security"><summary>Security and token</summary>
+<ul>
+<li>The API listens only on <code>127.0.0.1:8000</code>; off-machine access comes in via Tailscale Serve (tailnet, TLS).</li>
+<li>Everything except <code>/health</code> requires <code>Authorization: Bearer &lt;MEM0_API_KEY&gt;</code>.</li>
+<li>The <code>/ui/*</code> pages embed the server token in the HTML because they are only reachable via tailnet/localhost, and that embedded token is used automatically (a manually pasted token only serves as a fallback if the server embedded none). Anyone who can open those pages can read the token: if you lose a device, rotate <code>MEM0_API_KEY</code> and recreate the container.</li>
+<li>Pages are served with <code>Cache-Control: no-store</code> and assets carry a hash version: a deployment never leaves stale JS on mobile.</li>
+<li>Swagger/OpenAPI remains disabled (FastAPI's <code>/docs</code> does not exist); this page is static documentation.</li>
+<li>The anti-secret guard rejects texts that look like secrets in <code>POST /add</code>.</li>
+</ul>
+</details>
+
+<details id="operations"><summary>Operations: backup, tests, and reconciliation</summary>
+<pre># Before each rebuild: back up mem0_data (stops the API and archives it)
+./scripts/backup.sh
+docker compose up -d --build --no-deps --force-recreate api
+
+# Local CI (compile + unit tests; API only against bench)
+./scripts/run_checks.sh
+MEM0_TEST_API=1 python3 -m unittest bench.tests.test_api -v   # bench on 127.0.0.1:18000
+
+# Graph audit (dry-run by default)
+python3 bench/reconcile.py --api http://127.0.0.1:8000 --user-id your-user-id   # + --apply to apply
+python3 bench/check_graph.py --api http://127.0.0.1:8000 --user-id your-user-id --key "$MEM0_API_KEY"</pre>
+<p>Temporal-model rollback: <code>EXTRACT_SUPERSEDE=inplace</code> in <code>.env</code> + recreate (no migration; <code>inplace</code> mode also updates <code>rev</code> and entities). The write queue is durable in <code>tasks.db</code>: after a restart, <code>queued</code> entries are re-queued and <code>running</code> entries become <code>interrupted</code>.</p>
+</details>
+
+<details id="limits"><summary>Known limits and roadmap</summary>
+<ul>
+<li>Scan capped at 1,000 rows: the dashboard marks <code>truncated</code> instead of lying; <code>offset</code> is best-effort.</li>
+<li>The UI is read-only at this stage (no editing/superseding/deleting from the browser).</li>
+<li>Recall bounded by search top-k; paraphrase dedupe without hard literals depends on the adjudicator.</li>
+<li>No automatic TTL: obsolete items are superseded manually or with <code>reconcile</code>.</li>
+<li>This project is published on GitHub as <strong>mem0-nano</strong>.</li>
+</ul>
+</details>

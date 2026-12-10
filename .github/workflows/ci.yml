@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Compile Python sources
+        run: |
+          python3 -m py_compile \
+            app.py extract.py stats.py \
+            bench/reconcile.py bench/run_search.py bench/run_suite.py \
+            bench/tests/test_extract.py bench/tests/test_reconcile.py \
+            bench/tests/test_api.py bench/tests/test_stats.py
+      - name: Syntax-check web JavaScript
+        run: |
+          for js in web/common.js web/charts.js web/dashboard.js web/memories.js web/graph.js web/map.js; do
+            node --check "$js"
+          done
+      - name: Unit tests (no LLM, no Chroma)
+        run: python3 -m unittest bench.tests.test_extract bench.tests.test_reconcile bench.tests.test_stats

@@ -1,0 +1,34 @@
+<h1>Memories</h1>
+<p class="muted">Browse the contents of the memory. Read-only: nothing is edited or deleted from here. Click "Chain (lineage)" to view a fact's lineage.</p>
+<div id="status" role="status"></div>
+<form id="filters" class="card" style="padding:12px 14px">
+  <div class="mtoolbar">
+    <div class="grow"><label for="q">Search (semantic)</label><input id="q" type="search" placeholder="Leave empty to list with filters" style="width:100%"></div>
+    <div><label for="f-state">Status</label><select id="f-state"><option value="active">Active</option><option value="all">All</option><option value="superseded">Superseded only</option></select></div>
+    <div><label for="uid">User</label><input id="uid" type="text" data-user-input></div>
+  </div>
+  <div class="mtoolbar">
+    <div class="grow"><label for="f-project">Project</label><input id="f-project" type="text" list="dl-projects" placeholder="proj-" style="width:100%"></div>
+    <div class="grow"><label for="f-host">Host</label><input id="f-host" type="text" list="dl-hosts" placeholder="host-" style="width:100%"></div>
+    <div class="grow"><label for="f-agent">Agent</label><input id="f-agent" type="text" list="dl-agents" placeholder="opencode" style="width:100%"></div>
+    <div class="grow"><label for="f-tag">Tag</label><input id="f-tag" type="text" list="dl-tags" placeholder="mem0" style="width:100%"></div>
+  </div>
+  <datalist id="dl-projects"></datalist><datalist id="dl-hosts"></datalist>
+  <datalist id="dl-agents"></datalist><datalist id="dl-tags"></datalist>
+  <div class="row">
+    <button id="go" class="btn primary" type="submit">Search / List</button>
+    <button id="clear" class="btn" type="button">Clear filters</button>
+  </div>
+  <p class="muted" style="margin:8px 0 0">Search uses <code>POST /search</code> (semantic, with score); with no text it uses <code>GET /memories</code> with filters. The paginated total is approximate.</p>
+</form>
+<div class="pager">
+  <button id="prev" class="btn" type="button">← Previous</button>
+  <span id="page-info" class="muted">—</span>
+  <button id="next" class="btn" type="button">Next →</button>
+</div>
+<div id="results"></div>
+<div class="pager">
+  <button id="prev2" class="btn" type="button">← Previous</button>
+  <span id="page-info2" class="muted">—</span>
+  <button id="next2" class="btn" type="button">Next →</button>
+</div>

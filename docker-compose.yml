@@ -1,0 +1,55 @@
+name: mem0-nano
+
+services:
+  llama-router:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    container_name: mem0-nano-llamacpp
+    restart: unless-stopped
+    mem_limit: 2g
+    oom_score_adj: -500
+    command:
+      - --models-preset
+      - /models/models.ini
+      - --models-max
+      - "2"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+    volumes:
+      - ./llama_models:/models:ro
+
+  api:
+    build: .
+    container_name: mem0-nano-api
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 512m
+    depends_on:
+      - llama-router
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      ROUTER_URL: http://llama-router:8080
+      LLM_BASE_URL: http://llama-router:8080/v1
+      EMBED_BASE_URL: http://llama-router:8080/v1
+      LLM_MODEL: lfm3-1.7b
+      EMBED_MODEL: nomic-embed-text-v1.5
+      EXTRACT_MODE: "${EXTRACT_MODE:-mem0}"
+      EXTRACT_SUPERSEDE: "${EXTRACT_SUPERSEDE:-chain}"
+      TEMPORAL_RECONCILE: "${TEMPORAL_RECONCILE:-1}"
+      ENTITY_BOOST: "${ENTITY_BOOST:-0}"
+      MEM0_API_KEY: "${MEM0_API_KEY:-}"
+      MEM0_DIR: /data/mem0
+      ANONYMIZED_TELEMETRY: "False"
+      MEM0_TELEMETRY: "False"
+    volumes:
+      - ./mem0_data:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s

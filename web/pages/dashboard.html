@@ -1,0 +1,27 @@
+<h1>System summary</h1>
+<p class="muted">A quick view of the memory: totals, distribution, and health. Everything comes from <code>/stats</code>, <code>/ready</code>, and <code>/health</code>; no figure is estimated.</p>
+<div id="status" role="status"></div>
+<div id="truncated-banner" class="banner" hidden>Partial statistics: the limit of 1,000 scanned rows was reached. Totals may fall short.</div>
+<label for="uid">User</label>
+<div class="row" style="margin-top:0">
+  <input id="uid" type="text" data-user-input class="grow" aria-label="User">
+  <button id="refresh" class="btn primary" type="button">Refresh</button>
+</div>
+<div class="grid kpis" id="kpis" aria-live="polite"></div>
+<div class="grid cols2" style="margin-top:12px">
+  <section class="card"><h2>Active vs superseded</h2><div id="chart-status"></div></section>
+  <section class="card"><h2>Data quality</h2><div id="quality"></div></section>
+</div>
+<div class="grid cols3" style="margin-top:12px">
+  <section class="card"><h2>By project</h2><div id="chart-project"></div></section>
+  <section class="card"><h2>By host</h2><div id="chart-host"></div></section>
+  <section class="card"><h2>By agent</h2><div id="chart-agent"></div></section>
+</div>
+<div class="grid cols2" style="margin-top:12px">
+  <section class="card"><h2>Activity · 14 days</h2><div id="chart-activity"></div></section>
+  <section class="card"><h2>Most frequent entities</h2><div id="entities-top"></div></section>
+</div>
+<div class="grid cols2" style="margin-top:12px">
+  <section class="card"><h2>System</h2><div id="system"></div></section>
+  <section class="card"><h2>Recent</h2><div id="recent-list"></div></section>
+</div>
