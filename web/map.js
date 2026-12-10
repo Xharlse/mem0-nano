@@ -140,7 +140,7 @@ async function showDetail(n){
 async function load(){
   showStatus('Loading graph…');
   try{
-    const r=await fetch('/graph/data?user_id='+encodeURIComponent(uidEl.value.trim()||'xharlse')+'&include_superseded=true',{headers:headers()});
+    const r=await fetch('/graph/data?user_id='+encodeURIComponent(uidEl.value.trim()||(window.Mem0UI?window.Mem0UI.getUser():'me'))+'&include_superseded=true',{headers:headers()});
     const txt=await r.text(); let data; try{data=JSON.parse(txt);}catch(e){data={detail:txt};}
     if(!r.ok)throw new Error(r.status+': '+(data.detail||txt));
     const g=data.result;

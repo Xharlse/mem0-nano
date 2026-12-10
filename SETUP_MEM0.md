@@ -25,8 +25,8 @@ A single `llama-server` runs in router mode, loading two models in one container
 
 3. **Create `docker-compose.yml` in `./docker-compose.yml`:**
    - Set the Compose project name to `mem0-nano` (top-level `name: mem0-nano`).
-   - Define `llama-router` (`ghcr.io/ggml-org/llama.cpp:server`, `container_name: mem0-nano-llamacpp`, `restart: unless-stopped`) with `--models-preset /models/models.ini --models-max 2 --host 0.0.0.0 --port 8080` and a read-only `./llama_models:/models` mount.
-   - Define `api` (`build: .`, `container_name: mem0-nano-api`, `restart: unless-stopped`, `depends_on: [llama-router]`, port `127.0.0.1:8000:8000`, `ROUTER_URL=http://llama-router:8080`, both base URLs pointing at the router, `MEM0_DIR=/data/mem0`, and volume `./mem0_data:/data`).
+   - Define `llama-router` (`ghcr.io/ggml-org/llama.cpp:server`, `container_name: ${COMPOSE_PROJECT_NAME:-mem0-nano}-llamacpp`, `restart: unless-stopped`) with `--models-preset /models/models.ini --models-max 2 --host 0.0.0.0 --port 8080` and a read-only `./llama_models:/models` mount.
+   - Define `api` (`build: .`, `container_name: ${COMPOSE_PROJECT_NAME:-mem0-nano}-api`, `restart: unless-stopped`, `depends_on: [llama-router]`, port `${MEM0_BIND:-127.0.0.1}:${MEM0_PORT:-8000}:8000`, `ROUTER_URL=http://llama-router:8080`, both base URLs pointing at the router, `MEM0_DIR=/data/mem0`, and volume `./${MEM0_DATA_DIR:-mem0_data-standalone}:/data`).
 
 4. **Create `llama_models/models.ini`:**
    - Global `[*]` section with `jinja = true`.

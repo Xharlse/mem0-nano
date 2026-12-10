@@ -17,13 +17,18 @@
   function getToken() {
     return embeddedToken() || manualToken() || '';
   }
+  function defaultUser() {
+    var u = (window.__MEM0_DEFAULT_USER__ || '').trim();
+    return u || 'me';
+  }
   function getUser() {
-    try { return (localStorage.getItem('mem0_user') || '').trim() || 'xharlse'; }
-    catch (e) { return 'xharlse'; }
+    try { return (localStorage.getItem('mem0_user') || '').trim() || defaultUser(); }
+    catch (e) { return defaultUser(); }
   }
   function setUser(u) {
-    try { localStorage.setItem('mem0_user', u || 'xharlse'); } catch (e) {}
-    document.querySelectorAll('[data-user-input]').forEach(function (el) { if (el.value !== (u || '')) el.value = u || 'xharlse'; });
+    var fallback = defaultUser();
+    try { localStorage.setItem('mem0_user', u || fallback); } catch (e) {}
+    document.querySelectorAll('[data-user-input]').forEach(function (el) { if (el.value !== (u || '')) el.value = u || fallback; });
   }
   function headers(extra) {
     var h = Object.assign({}, extra || {});
@@ -88,7 +93,7 @@
     });
     document.querySelectorAll('[data-user-input]').forEach(function (el) {
       el.value = getUser();
-      el.addEventListener('change', function () { setUser(el.value.trim() || 'xharlse'); });
+      el.addEventListener('change', function () { setUser(el.value.trim() || defaultUser()); });
     });
     var dlg = document.getElementById('token-dialog');
     var input = document.getElementById('token-input');
@@ -113,11 +118,13 @@
     document.getElementById('token-cancel').addEventListener('click', function () {
       if (dlg.close) dlg.close(); else dlg.removeAttribute('open');
     });
+    setupBootstrap();
     fetch('/health').then(function (r) { return r.json(); }).then(function (d) {
       var dot = document.getElementById('health-dot');
       var text = document.getElementById('health-text');
       dot.classList.add('ok');
       text.textContent = 'API ok' + (d && d.auth_enabled ? ' · auth' : '');
+      if (d && !d.auth_enabled) checkBootstrap();
     }).catch(function () {
       var dot = document.getElementById('health-dot');
       var text = document.getElementById('health-text');
@@ -125,11 +132,57 @@
       text.textContent = 'no connection';
     });
   }
+  // First-run bootstrap: only offered when the server says the instance is
+  // empty, local-only standalone and tokenless (see GET /bootstrap/status).
+  function setupBootstrap() {
+    var btn = document.getElementById('bootstrap-btn');
+    var copyBtn = document.getElementById('bootstrap-copy');
+    var reloadBtn = document.getElementById('bootstrap-reload');
+    if (!btn || btn.dataset.wired) return;
+    btn.dataset.wired = '1';
+    btn.addEventListener('click', async function () {
+      var status = document.getElementById('bootstrap-status');
+      btn.disabled = true;
+      if (status) status.textContent = 'Generating token…';
+      try {
+        var r = await fetch('/bootstrap/token', { method: 'POST' });
+        var data = await r.json().catch(function () { return {}; });
+        if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+        var input = document.getElementById('bootstrap-token');
+        if (input) input.value = data.token || '';
+        var result = document.getElementById('bootstrap-result');
+        if (result) result.hidden = false;
+        if (status) status.textContent = 'Token created. Save it, then reload the UI.';
+        btn.hidden = true;
+      } catch (e) {
+        if (status) status.textContent = 'Error: ' + e.message;
+        btn.disabled = false;
+      }
+    });
+    if (copyBtn) copyBtn.addEventListener('click', async function () {
+      var input = document.getElementById('bootstrap-token');
+      if (!input) return;
+      try { await navigator.clipboard.writeText(input.value); }
+      catch (e) { input.select(); document.execCommand('copy'); }
+    });
+    if (reloadBtn) reloadBtn.addEventListener('click', function () { location.reload(); });
+  }
+  async function checkBootstrap() {
+    try {
+      var r = await fetch('/bootstrap/status');
+      if (!r.ok) return;
+      var d = await r.json();
+      if (d && d.available) {
+        var banner = document.getElementById('bootstrap-banner');
+        if (banner) banner.hidden = false;
+      }
+    } catch (e) { /* health already reports the failure */ }
+  }
   window.Mem0UI = {
     getToken: getToken, embeddedToken: embeddedToken, manualToken: manualToken,
-    getUser: getUser, setUser: setUser,
+    getUser: getUser, setUser: setUser, defaultUser: defaultUser,
     headers: headers, fetchJson: fetchJson, fmtDate: fmtDate, fmtDay: fmtDay,
-    projectColor: projectColor, initShell: initShell
+    projectColor: projectColor, initShell: initShell, checkBootstrap: checkBootstrap
   };
   document.addEventListener('DOMContentLoaded', initShell);
 })();

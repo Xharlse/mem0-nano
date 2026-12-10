@@ -37,10 +37,21 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from mem0 import Memory
 from pydantic import BaseModel, Field
 
+import deploy as _deploy
 import extract
 import stats as _stats
 
-MEM0_API_KEY = os.getenv("MEM0_API_KEY", "").strip()
+# Deployment profile (scripts/config.py writes these into .env from TOML).
+_DEPLOY = _deploy.deploy_env_from_environ()
+DEPLOY_PROFILE = _DEPLOY.profile
+MEM0_AUTH_MODE = _DEPLOY.auth_mode
+MEM0_BOOTSTRAP_ALLOWED = _DEPLOY.bootstrap_allowed
+MEM0_NETWORK_MODE = _DEPLOY.network_mode
+DEFAULT_USER = _DEPLOY.default_user or "me"
+MEM0_TOKEN_FILE = os.getenv("MEM0_TOKEN_FILE", "/data/auth_token").strip()
+# Token precedence: environment (config.py / production secret file) first,
+# then the persisted first-run bootstrap token in the data directory.
+MEM0_API_KEY = os.getenv("MEM0_API_KEY", "").strip() or _deploy.load_token_file(MEM0_TOKEN_FILE)
 
 DEFAULT_EXTRACTION_PROMPT = (
     "Extract only durable facts explicitly stated in the NEW messages. "
@@ -66,6 +77,10 @@ _EXTRA_LOG_KEYS = (
     "chunk_count",
     "dependency",
     "auth_enabled",
+    "profile",
+    "default_user",
+    "network_mode",
+    "reason",
     "events",
     "budget_noops",
     "adjudications",
@@ -695,6 +710,9 @@ def wait_until_ready(name: str, url: str, timeout: int = 300) -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    _deploy_errors = _deploy.validate_deploy_env(_DEPLOY, bool(MEM0_API_KEY))
+    if _deploy_errors:
+        raise RuntimeError("invalid deployment configuration: " + "; ".join(_deploy_errors))
     wait_until_ready("llama-router", f"{ROUTER_URL}/health")
     wait_until_ready(
         f"chat model {LLM_MODEL}",
@@ -725,7 +743,9 @@ async def lifespan(_: FastAPI):
     _requeue_pending_jobs()
     logger.info(
         "startup_complete",
-        extra={"event": "startup_complete", "status": "ok", "auth_enabled": bool(MEM0_API_KEY), "extract_mode": EXTRACT_MODE},
+        extra={"event": "startup_complete", "status": "ok", "auth_enabled": bool(MEM0_API_KEY),
+               "extract_mode": EXTRACT_MODE, "profile": DEPLOY_PROFILE,
+               "default_user": DEFAULT_USER, "network_mode": MEM0_NETWORK_MODE},
     )
     try:
         yield
@@ -765,9 +785,50 @@ def require_auth(authorization: Optional[str] = Header(default=None)) -> None:
         )
 
 
+def _public_config() -> dict:
+    """Deployment summary safe to expose: never includes the token itself."""
+    return {
+        "profile": DEPLOY_PROFILE,
+        "default_user": DEFAULT_USER,
+        "network_mode": MEM0_NETWORK_MODE,
+        "auth_mode": MEM0_AUTH_MODE,
+        "auth_enabled": bool(MEM0_API_KEY),
+        "bootstrap_allowed": MEM0_BOOTSTRAP_ALLOWED,
+    }
+
+
+def _count_all_memories() -> Optional[int]:
+    """Total stored rows across users; None when the store cannot be read."""
+    counts: list[int] = []
+    for kwargs in ({"top_k": 1000}, {"filters": {"user_id": DEFAULT_USER}, "top_k": 1000}):
+        try:
+            result = memory.get_all(**kwargs)
+        except Exception:  # noqa: BLE001 - try the next shape
+            continue
+        if isinstance(result, dict) and isinstance(result.get("results"), list):
+            counts.append(len(result["results"]))
+    return max(counts) if counts else None
+
+
+_bootstrap_lock = threading.Lock()
+
+
+def _bootstrap_reason_for_request(request: Request) -> tuple[Optional[str], Optional[int]]:
+    count = _count_all_memories()
+    reason = _deploy.bootstrap_unavailable_reason(
+        _DEPLOY,
+        has_token=bool(MEM0_API_KEY),
+        memory_count=count,
+        client_ip=request.client.host if request.client else None,
+        host_header=request.headers.get("host"),
+        headers=dict(request.headers),
+    )
+    return reason, count
+
+
 class AddRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=16000)
-    user_id: str = "xharlse"
+    user_id: str = DEFAULT_USER
     agent_id: Optional[str] = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     infer: bool = True
@@ -776,7 +837,7 @@ class AddRequest(BaseModel):
 
 class SearchRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=4000)
-    user_id: str = "xharlse"
+    user_id: str = DEFAULT_USER
     agent_id: Optional[str] = None
     host: Optional[str] = None
     project: Optional[str] = None
@@ -787,7 +848,7 @@ class SearchRequest(BaseModel):
 
 
 class ListRequest(BaseModel):
-    user_id: str = "xharlse"
+    user_id: str = DEFAULT_USER
     agent_id: Optional[str] = None
     host: Optional[str] = None
     project: Optional[str] = None
@@ -812,9 +873,16 @@ def root(response: Response) -> dict:
         "service": "mem0-nano-api",
         "status": "ok",
         "auth_enabled": bool(MEM0_API_KEY),
+        "profile": DEPLOY_PROFILE,
+        "default_user": DEFAULT_USER,
+        "network_mode": MEM0_NETWORK_MODE,
+        "auth_mode": MEM0_AUTH_MODE,
         "ui": "/ui",
         "endpoints": {
             "health": "GET /health",
+            "config": "GET /config",
+            "bootstrap_status": "GET /bootstrap/status",
+            "bootstrap_token": "POST /bootstrap/token (standalone first run, local only)",
             "ready": "GET /ready (auth)",
             "dashboard": "GET /ui",
             "graph_viewer": "GET /ui/graph?id=<memory_id>",
@@ -830,7 +898,64 @@ def root(response: Response) -> dict:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "auth_enabled": bool(MEM0_API_KEY)}
+    return {
+        "status": "ok",
+        "auth_enabled": bool(MEM0_API_KEY),
+        "profile": DEPLOY_PROFILE,
+        "default_user": DEFAULT_USER,
+        "network_mode": MEM0_NETWORK_MODE,
+        "auth_mode": MEM0_AUTH_MODE,
+    }
+
+
+@app.get("/config")
+def public_config() -> dict:
+    return {"status": "ok", "result": _public_config()}
+
+
+@app.get("/bootstrap/status")
+def bootstrap_status(request: Request) -> dict:
+    reason, count = _bootstrap_reason_for_request(request)
+    return {
+        "status": "ok",
+        "available": reason is None,
+        "reason": reason,
+        "auth_enabled": bool(MEM0_API_KEY),
+        "memories": count,
+        "profile": DEPLOY_PROFILE,
+        "network_mode": MEM0_NETWORK_MODE,
+        "auth_mode": MEM0_AUTH_MODE,
+    }
+
+
+@app.post("/bootstrap/token", status_code=201)
+def bootstrap_token(request: Request) -> dict:
+    global MEM0_API_KEY
+    with _bootstrap_lock:
+        reason, _count = _bootstrap_reason_for_request(request)
+        if reason == "auth_already_enabled":
+            raise HTTPException(status_code=409, detail="auth is already enabled")
+        if reason is not None:
+            raise HTTPException(status_code=403, detail=f"bootstrap unavailable: {reason}")
+        token = secrets.token_hex(24)
+        token_path = Path(MEM0_TOKEN_FILE)
+        token_path.parent.mkdir(parents=True, exist_ok=True)
+        token_path.write_text(token + "\n", encoding="utf-8")
+        try:
+            token_path.chmod(0o600)
+        except OSError:
+            pass
+        MEM0_API_KEY = token
+    logger.info(
+        "bootstrap_token_created",
+        extra={"event": "bootstrap_token_created", "status": "ok", "auth_enabled": True,
+               "profile": DEPLOY_PROFILE, "reason": "created"},
+    )
+    return {
+        "status": "created",
+        "token": token,
+        "hint": "Save this bearer token now (it is shown once). The UI embeds it on the next page load; API clients send Authorization: Bearer <token>.",
+    }
 
 
 # --- mem0-nano web UI: one shell in web/, multipage tabs under /ui/* -------
@@ -873,6 +998,7 @@ def _render_ui_page(page: str, title: str, script: Optional[str]) -> HTMLRespons
     rendered = (
         base.replace("__PAGE_TITLE__", _html.escape(title))
         .replace("__TOKEN_JSON__", json.dumps(MEM0_API_KEY))
+        .replace("__DEFAULT_USER_JSON__", json.dumps(DEFAULT_USER))
         .replace("__ASSET_VER__", _ASSET_VER)
         .replace("__PAGE_SCRIPT_TAG__", script_tag.replace("__ASSET_VER__", _ASSET_VER))
         .replace("__PAGE_CONTENT__", content)
@@ -945,7 +1071,7 @@ def map_redirect(request: Request) -> RedirectResponse:
 
 
 @app.get("/stats", dependencies=[Depends(require_auth)])
-def stats(user_id: str = "xharlse") -> dict:
+def stats(user_id: str = DEFAULT_USER) -> dict:
     try:
         result = memory.get_all(filters={"user_id": user_id}, top_k=1000)
     except Exception as exc:  # noqa: BLE001
@@ -964,7 +1090,7 @@ def stats(user_id: str = "xharlse") -> dict:
 
 
 @app.get("/graph/data", dependencies=[Depends(require_auth)])
-def graph_data(user_id: str = "xharlse", include_superseded: bool = True) -> dict:
+def graph_data(user_id: str = DEFAULT_USER, include_superseded: bool = True) -> dict:
     try:
         result = memory.get_all(filters={"user_id": user_id}, top_k=1000)
     except Exception as exc:  # noqa: BLE001
@@ -1185,7 +1311,7 @@ def search(request: SearchRequest, http_request: Request) -> dict:
 
 @app.get("/memories", dependencies=[Depends(require_auth)])
 def list_memories(
-    user_id: str = "xharlse",
+    user_id: str = DEFAULT_USER,
     agent_id: Optional[str] = None,
     host: Optional[str] = None,
     project: Optional[str] = None,

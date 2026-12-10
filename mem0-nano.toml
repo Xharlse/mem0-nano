@@ -1,0 +1,20 @@
+# mem0-nano deployment configuration (public defaults: standalone).
+# A cloned checkout starts empty, local-only, with first-run token bootstrap.
+# Private production overrides live in mem0-nano.local.toml (gitignored).
+
+[deployment]
+profile = "standalone"
+data_dir = "mem0_data-standalone"
+default_user = "me"
+
+[network]
+mode = "local"
+bind_host = "127.0.0.1"
+port = 8000
+tailscale_port = 8443
+lan_cidr = ""
+
+[auth]
+mode = "bootstrap"
+secret_file = ""
+bootstrap_allowed = true

@@ -1,6 +1,6 @@
 # Task: Update the mem0-nano Server in the Repository Root for Multi-Machine, Multi-Agent Support and Observability
 
-Work directly inside the repository root. Update the FastAPI API (`app.py`), dependencies (`Dockerfile`), and environment variables (`docker-compose.yml`) without breaking the existing `llama-router` configuration (`lfm3-1.7b` and `nomic-embed-text-v1.5`) or the `./mem0_data` data path. The Compose project name is `mem0-nano`; the services are `api` (container `mem0-nano-api`) and `llama-router` (container `mem0-nano-llamacpp`).
+Work directly inside the repository root. Update the FastAPI API (`app.py`), dependencies (`Dockerfile`), and environment variables (`docker-compose.yml`) without breaking the existing `llama-router` configuration (`lfm3-1.7b` and `nomic-embed-text-v1.5`) or the profile data path (`./${MEM0_DATA_DIR:-mem0_data-standalone}`; production sets `mem0_data` via `mem0-nano.local.toml`). The Compose project and container names are profile-templated (`${COMPOSE_PROJECT_NAME:-mem0-nano}`); production uses project `mem0-nano` (containers `mem0-nano-api` / `mem0-nano-llamacpp`), standalone uses `mem0-nano-standalone`.
 
 ## 1. Verify the Authentication Token
 
@@ -19,7 +19,7 @@ In the `api` service:
 
 - Keep `LLAMA_BASE_URL` (or `OLLAMA_BASE_URL`, depending on your current `docker-compose.yml`) pointing to the llama.cpp router.
 - Add `MEM0_API_KEY: "${MEM0_API_KEY:-}"` to `environment`.
-- Keep the `./mem0_data:/data` volume and the `127.0.0.1:8000:8000` port (or the current local mapping).
+- Keep the `${MEM0_DATA_DIR}:/data` volume and the `${MEM0_BIND}:${MEM0_PORT}:8000` port mapping from `docker-compose.yml`.
 
 ## 4. Update `app.py`
 
@@ -39,9 +39,9 @@ Write `app.py` meeting these requirements:
    - Apply `search_document: ` to the indexed text and `search_query: ` to the search query (without duplicating the prefix if it is already present), keeping 768-dimensional embeddings in Chroma without passing `embedding_model_dims`.
 
 5. **`agent_id`, `metadata`, and `host` filter support:**
-   - `POST /add`: accepts `text: str`, `user_id: str = "xharlse"`, `agent_id: Optional[str] = None`, `metadata: dict[str, Any] = {}`. If the `X-Client-Host` header is present and `host` is not in `metadata`, set it. If `X-Client-Agent` is present and `agent_id` is not set, set it.
+   - `POST /add`: accepts `text: str`, `user_id: str = DEFAULT_USER`, `agent_id: Optional[str] = None`, `metadata: dict[str, Any] = {}`. If the `X-Client-Host` header is present and `host` is not in `metadata`, set it. If `X-Client-Agent` is present and `agent_id` is not set, set it.
    - Queue `m.add(...)` writes with a `threading.Lock` or a sequential worker in `BackgroundTasks` so that `lfm3-1.7b` on a 4-core CPU does not receive concurrent calls competing for CPU, returning `queued` / `202` status or a clean immediate response.
-   - `POST /search`: accepts `query: str`, `user_id: str = "xharlse"`, `agent_id: Optional[str] = None`, `host: Optional[str] = None`, `limit: int = 5`. Build `filters={"user_id": req.user_id}` and add `agent_id` and `host` if they are provided.
+   - `POST /search`: accepts `query: str`, `user_id: str = DEFAULT_USER`, `agent_id: Optional[str] = None`, `host: Optional[str] = None`, `limit: int = 5`. Build `filters={"user_id": req.user_id}` and add `agent_id` and `host` if they are provided.
 
 6. **`GET /health` endpoint:**
    - Return `{"status": "ok", "auth_enabled": bool(MEM0_API_KEY)}`.
@@ -50,6 +50,6 @@ Write `app.py` meeting these requirements:
 
 1. Back up `app.py` (`app.py.bak`) and `docker-compose.yml` (`docker-compose.yml.bak`); for a data backup, run `./scripts/backup.sh`.
 2. Run `docker compose up -d --build` in the repository root.
-3. Verify that `mem0-nano-api` and `mem0-nano-llamacpp` are `healthy` with `docker compose ps`.
+3. Verify that the profile's api/llamacpp containers are `healthy` with `docker compose ps`.
 4. Run local tests of `GET /health`, `POST /add`, and `POST /search` (including `X-Client-Host` and `agent_id`) and check `docker compose logs --tail=30 api` to confirm that the logs show the host, the agent, and the latency.
 5. Summarize the applied changes, the container status, and a sample of the log output.

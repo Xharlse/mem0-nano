@@ -2,19 +2,25 @@
 
 Self-hosted memory service (Mem0 + llama.cpp router): FastAPI + Mem0, Chroma
 for storage, and a single llama.cpp router container serving both a chat
-model and an embedding model. The Compose project name is `mem0-nano`.
+model and an embedding model. Two deployment profiles share this codebase:
+the public **standalone** profile (empty, local-only, Compose project
+`mem0-nano-standalone`) and a private **production** profile driven by a
+gitignored `mem0-nano.local.toml` overlay. See
+[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ## Services
 
 | Container               | Purpose                                   | Endpoint                   |
 | ----------------------- | ----------------------------------------- | -------------------------- |
-| `mem0-nano-llamacpp`    | llama.cpp router: LFM3-1.7B + nomic-embed | `http://llama-router:8080` |
-| `mem0-nano-api`         | Mem0 REST API                             | `http://localhost:8000`    |
+| `<project>-llamacpp`    | llama.cpp router: LFM3-1.7B + nomic-embed | `http://llama-router:8080` |
+| `<project>-api`         | Mem0 REST API                             | `http://localhost:8000`    |
 
+`<project>` is `mem0-nano` (production) or `mem0-nano-standalone`.
 The router loads both models at startup (`--models-max 2`) and routes by the
 `model` field in each request. Mem0 uses the OpenAI-compatible provider for
 both the LLM and the embedder, pointed at the same `/v1` base URL. Chroma
-stores data in `./mem0_data`.
+stores data in the profile's data dir (`./mem0_data-standalone` by default,
+`./mem0_data` for production).
 
 ## Models
 
@@ -32,42 +38,54 @@ Expected files:
 
 ## Start
 
+Standalone (empty, local-only; first run offers a token in the UI):
+
 ```bash
-docker compose up -d --build
+cp .env.example .env
+./scripts/up.sh
 docker compose ps
-docker exec mem0-nano-llamacpp curl -s http://localhost:8080/v1/models
+curl -s http://127.0.0.1:8000/health
 ```
+
+`scripts/up.sh` applies `mem0-nano.toml` into `.env` and then runs Compose.
+Set `network.mode` (`local` | `lan` | `tailscale` | `lan+tailscale`) in the
+TOML and run `./scripts/network.sh apply` for LAN/Tailscale exposure; see
+[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ## Tailscale access
 
-`mem0-nano-api` publishes only on `127.0.0.1:8000`, so it is not reachable from the
-LAN. Tailscale Serve exposes it over tailnet-only HTTPS on port 8443:
+With `network.mode = "tailscale"`, only `127.0.0.1:8000` is published and
+Tailscale Serve exposes it over tailnet-only HTTPS:
 
-- URL: `https://<host>.ts.net:8443` (REST only; interactive
+- URL: `https://<host>.ts.net:8443` (configurable port; interactive
   docs are disabled, `/docs` returns 404)
-- Config: `sudo tailscale serve --bg --yes --https=8443 http://127.0.0.1:8000`
-- Status: `tailscale serve status`
-- Disable: `sudo tailscale serve --https=8443 off`
+- Apply: `./scripts/network.sh apply`
+- Status: `./scripts/network.sh status` (or `tailscale serve status`)
+- Disable: `./scripts/network.sh off`
 
-The hostname root (`:443`) stays assigned to OpenCode on `127.0.0.1:4096`.
-ufw allows TCP 8443 only from the Tailscale CIDR `100.64.0.0/10`.
+The hostname root (`:443`) is never touched (it stays assigned to other
+local services). ufw allows TCP 8443 only from the Tailscale CIDR
+`100.64.0.0/10` on the production host.
 
 ## Authentication
 
-Set `MEM0_API_KEY` in `.env` (mode `600`) to require a bearer token on every
-endpoint except `/health` (`/add`, `/search`, `/tasks/*`, `/memories*`); `/health`
-stays open:
+Deployment/auth modes live in `mem0-nano.toml` (`auth.mode`:
+`bootstrap` | `required` | `disabled`); `scripts/config.py apply` writes
+the managed block into `.env`. When a token is configured it is required
+on every endpoint except `/health`, `/config` and `/bootstrap/*`.
 
-```bash
-# .env
-MEM0_API_KEY=<token>
-```
+- **Standalone first run** (`bootstrap`): with no token and no memories,
+  open `/ui` and use **Generate access token**. The token is stored in the
+  data dir (`auth_token`, mode 600), activated immediately and shown once.
+  Guards: loopback/local host only, no proxy headers, empty store.
+- **Production / required**: set `MEM0_API_KEY` in `.env` (mode `600`,
+  usually injected from `auth.secret_file` by `config.py`) or
+  `openssl rand -hex 24`. The server fails fast without a token.
 
-Generate one with `openssl rand -hex 24`. When the variable is empty or
-unset, the API runs without auth. `GET /health` reports the current mode:
+`GET /health` reports the mode without secrets:
 
 ```json
-{"status": "ok", "auth_enabled": true}
+{"status": "ok", "auth_enabled": true, "profile": "production", "default_user": "me", "network_mode": "tailscale", "auth_mode": "required"}
 ```
 
 ## API
@@ -119,7 +137,7 @@ Add options:
   given, the server appends `DEFAULT_EXTRACTION_PROMPT`, which tells the model to
   extract only facts from the **new** text and not to repeat existing memories.
 
-Both endpoints default `user_id` to `xharlse`. `X-Client-Host`,
+Both endpoints default `user_id` to the profile's `default_user` (`me` in standalone; see `mem0-nano.toml`). `X-Client-Host`,
 `X-Client-Agent` and `X-Client-OS` fill in `metadata.host`, `agent_id` and
 `metadata.os` when not provided in the body. These headers are audit metadata
 only: **search filters come exclusively from the JSON body**. A memory saved

@@ -9,6 +9,7 @@ IMAGE_API="mem0-nano-api:latest"
 IMAGE_ROUTER="ghcr.io/ggml-org/llama.cpp:server"
 
 docker rm -f mem0-bench-api mem0-bench-router >/dev/null 2>&1 || true
+docker network inspect mem0-bench-net >/dev/null 2>&1 || docker network create mem0-bench-net >/dev/null
 sudo rm -rf "$DIR"
 mkdir -p "$DIR"
 
@@ -43,10 +44,16 @@ docker run -d --name mem0-bench-api \
   -e "EXTRACT_SUPERSEDE=${EXTRACT_SUPERSEDE:-chain}" \
   -e "ENTITY_BOOST=${ENTITY_BOOST:-0}" \
   -e MEM0_DIR=/data/mem0 \
+  -e DEPLOY_PROFILE=bench \
+  -e MEM0_AUTH_MODE=disabled \
+  -e MEM0_BOOTSTRAP_ALLOWED=0 \
+  -e MEM0_NETWORK_MODE=local \
+  -e MEM0_DEFAULT_USER=bench \
   -e MEM0_API_KEY= \
   -e ANONYMIZED_TELEMETRY=False \
   -v "${DIR}:/data" \
   -v "${ROOT}/app.py:/app/app.py:ro" \
+  -v "${ROOT}/deploy.py:/app/deploy.py:ro" \
   -v "${ROOT}/extract.py:/app/extract.py:ro" \
   -v "${ROOT}/stats.py:/app/stats.py:ro" \
   -v "${ROOT}/web:/app/web:ro" \

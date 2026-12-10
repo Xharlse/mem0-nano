@@ -5,7 +5,10 @@
 __pycache__/
 *.pyc
 .pytest_cache/
-mem0_data/
+mem0_data*/
+mem0-nano.local.toml
+client.env
+runtime/
 llama_models/*.gguf
 *.tgz
 .audit-backup-*/

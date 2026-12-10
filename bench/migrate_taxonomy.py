@@ -35,7 +35,7 @@ def get_one(api, key, mid):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default="http://127.0.0.1:8000")
-    ap.add_argument("--user-id", default="xharlse")
+    ap.add_argument("--user-id", default="me")
     ap.add_argument("--map", default=os.path.join(os.path.dirname(__file__), "taxonomy-map.example.json"))
     ap.add_argument("--batch", required=True, help="proj-mem0 | proj-infra-server | proj-agent-config | proj-llama-router")
     ap.add_argument("--apply", action="store_true", help="actually PATCH (default is dry-run plan)")

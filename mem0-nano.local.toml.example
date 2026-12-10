@@ -1,0 +1,19 @@
+# Copy to mem0-nano.local.toml (gitignored) for a private production server.
+# Generate the token file with: openssl rand -hex 24 > ~/.secrets/mem0-api-key
+
+[deployment]
+profile = "production"
+data_dir = "mem0_data"
+default_user = "me"
+
+[network]
+mode = "tailscale"
+bind_host = "127.0.0.1"
+port = 8000
+tailscale_port = 8443
+lan_cidr = ""
+
+[auth]
+mode = "required"
+secret_file = "~/.secrets/mem0-api-key"
+bootstrap_allowed = false

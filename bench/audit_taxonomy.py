@@ -22,10 +22,10 @@ def suggest(mem):
     # prefer specific project over infra catch-all
     for p in ('proj-mem0','proj-llama-router','proj-opencode-config','proj-infra-server'):
         if p in hits: return p, 'suggested'
-    return 'xharlse', 'global'
+    return 'me', 'global'
 
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('--out',required=True); ap.add_argument('--user-id',default='xharlse')
+    ap=argparse.ArgumentParser(); ap.add_argument('--out',required=True); ap.add_argument('--user-id',default='me')
     ap.add_argument('--api',default='http://127.0.0.1:8000'); ap.add_argument('--limit',type=int,default=1000)
     a=ap.parse_args()
     key=os.environ.get('MEM0_API_KEY') or open(os.path.expanduser('~/.secrets/mem0-api-key')).read().strip()

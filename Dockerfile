@@ -14,6 +14,7 @@ RUN pip install --no-cache-dir \
     chromadb==1.5.9
 
 COPY app.py /app/app.py
+COPY deploy.py /app/deploy.py
 COPY extract.py /app/extract.py
 COPY stats.py /app/stats.py
 COPY web /app/web

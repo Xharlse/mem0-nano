@@ -33,7 +33,7 @@ def http(method, path, payload=None):
 
 
 def all_memories():
-    st, d = http("GET", "/memories?user_id=xharlse&limit=500")
+    st, d = http("GET", "/memories?user_id=me&limit=500")
     assert st == 200, (st, d)
     return {m["id"]: m for m in d["result"]["results"]}
 

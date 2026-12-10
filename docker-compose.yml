@@ -1,9 +1,9 @@
-name: mem0-nano
+name: "${COMPOSE_PROJECT_NAME:-mem0-nano}"
 
 services:
   llama-router:
     image: ghcr.io/ggml-org/llama.cpp:server
-    container_name: mem0-nano-llamacpp
+    container_name: "${COMPOSE_PROJECT_NAME:-mem0-nano}-llamacpp"
     restart: unless-stopped
     mem_limit: 2g
     oom_score_adj: -500
@@ -21,14 +21,14 @@ services:
 
   api:
     build: .
-    container_name: mem0-nano-api
+    container_name: "${COMPOSE_PROJECT_NAME:-mem0-nano}-api"
     restart: unless-stopped
     stop_grace_period: 60s
     mem_limit: 512m
     depends_on:
       - llama-router
     ports:
-      - "127.0.0.1:8000:8000"
+      - "${MEM0_BIND:-127.0.0.1}:${MEM0_PORT:-8000}:8000"
     environment:
       ROUTER_URL: http://llama-router:8080
       LLM_BASE_URL: http://llama-router:8080/v1
@@ -39,12 +39,18 @@ services:
       EXTRACT_SUPERSEDE: "${EXTRACT_SUPERSEDE:-chain}"
       TEMPORAL_RECONCILE: "${TEMPORAL_RECONCILE:-1}"
       ENTITY_BOOST: "${ENTITY_BOOST:-0}"
+      DEPLOY_PROFILE: "${DEPLOY_PROFILE:-standalone}"
+      MEM0_AUTH_MODE: "${MEM0_AUTH_MODE:-bootstrap}"
+      MEM0_BOOTSTRAP_ALLOWED: "${MEM0_BOOTSTRAP_ALLOWED:-1}"
+      MEM0_NETWORK_MODE: "${MEM0_NETWORK_MODE:-local}"
+      MEM0_DEFAULT_USER: "${MEM0_DEFAULT_USER:-me}"
       MEM0_API_KEY: "${MEM0_API_KEY:-}"
+      MEM0_TOKEN_FILE: /data/auth_token
       MEM0_DIR: /data/mem0
       ANONYMIZED_TELEMETRY: "False"
       MEM0_TELEMETRY: "False"
     volumes:
-      - ./mem0_data:/data
+      - "./${MEM0_DATA_DIR:-mem0_data-standalone}:/data"
     healthcheck:
       test:
         - CMD-SHELL

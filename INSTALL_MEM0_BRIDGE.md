@@ -13,6 +13,15 @@ tools.
 Hermes is **optional**: if it is not installed, the installation ends at
 step 4 and Hermes can be added later with the same command from step 5.
 
+> **Shipped bridge (preferred):** the repository now includes
+> `clients/mem0_mcp_bridge.py` (same tools, plus `client.env` support).
+> On the server, run `python3 scripts/client-config.py` to resolve the
+> tailnet URL and write `~/.config/mem0-nano/client.env` (mode 600) with
+> `MEM0_URL`, `MEM0_API_KEY` and `MEM0_DEFAULT_USER`; copy that bridge to
+> `~/.local/bin/mem0_mcp_bridge.py`. Environment variables still override
+> `client.env`, and no server hostname or token is baked into the repo
+> bridge. The inline listing in step 3 below is kept as a fallback.
+
 ## 0. Requirements
 
 - Linux/macOS with Python >= 3.11 available (uv manages it) or Windows with
@@ -102,7 +111,7 @@ MEM0_API_KEY = os.getenv("MEM0_API_KEY", "").strip()
 MEM0_HOST = os.getenv("MEM0_HOST", platform.node() or "unknown-host").strip()
 MEM0_OS = os.getenv("MEM0_OS", platform.system().lower()).strip()
 MEM0_AGENT = os.getenv("MEM0_AGENT", "unknown-agent").strip()
-DEFAULT_USER_ID = os.getenv("MEM0_DEFAULT_USER", "xharlse").strip()
+DEFAULT_USER_ID = os.getenv("MEM0_DEFAULT_USER", "me").strip()
 
 mcp = MCPServer("mem0-bridge")
 

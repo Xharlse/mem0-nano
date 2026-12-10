@@ -4,7 +4,7 @@
 <meta name="referrer" content="no-referrer">
 <title>__PAGE_TITLE__ · mem0-nano</title>
 <link rel="stylesheet" href="/ui/static/app.css?v=__ASSET_VER__">
-<script>window.__MEM0_TOKEN__=__TOKEN_JSON__;window.__ASSET_VER__="__ASSET_VER__";</script>
+<script>window.__MEM0_TOKEN__=__TOKEN_JSON__;window.__MEM0_DEFAULT_USER__=__DEFAULT_USER_JSON__;window.__ASSET_VER__="__ASSET_VER__";</script>
 </head><body>
 <header class="topbar">
   <a class="brand" href="/ui">mem0-nano</a>
@@ -19,6 +19,21 @@
   <button id="token-btn" class="btn ghost" type="button">Token</button>
 </header>
 <main class="wrap">
+<div id="bootstrap-banner" class="banner" hidden>
+  <p><strong>First run:</strong> this empty standalone instance has no access token yet.</p>
+  <div class="row">
+    <button id="bootstrap-btn" class="btn primary" type="button">Generate access token</button>
+    <span id="bootstrap-status" class="muted" role="status"></span>
+  </div>
+  <div id="bootstrap-result" hidden>
+    <label for="bootstrap-token">Your new token (save it now, shown once)</label>
+    <input id="bootstrap-token" type="text" readonly autocomplete="off">
+    <div class="row">
+      <button id="bootstrap-copy" class="btn" type="button">Copy token</button>
+      <button id="bootstrap-reload" class="btn primary" type="button">Reload UI</button>
+    </div>
+  </div>
+</div>
 __PAGE_CONTENT__
 </main>
 <footer class="foot">mem0-nano · read-only · REST API with Bearer auth · this UI does not write memories</footer>

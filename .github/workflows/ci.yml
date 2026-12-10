@@ -17,15 +17,19 @@ jobs:
           node-version: "20"
       - name: Compile Python sources
         run: |
-          python3 -m py_compile \
-            app.py extract.py stats.py \
-            bench/reconcile.py bench/run_search.py bench/run_suite.py \
-            bench/tests/test_extract.py bench/tests/test_reconcile.py \
-            bench/tests/test_api.py bench/tests/test_stats.py
+          python3 - <<'PY'
+          import pathlib
+          files = "app.py deploy.py extract.py stats.py scripts/config.py scripts/client-config.py clients/mem0_mcp_bridge.py bench/reconcile.py bench/run_search.py bench/run_suite.py bench/tests/test_extract.py bench/tests/test_reconcile.py bench/tests/test_api.py bench/tests/test_stats.py bench/tests/test_config.py bench/tests/test_bootstrap_logic.py".split()
+          for name in files:
+              compile(pathlib.Path(name).read_text(encoding="utf-8"), name, "exec")
+          print(f"compiled {len(files)} files")
+          PY
+      - name: Validate deployment config (standalone defaults)
+        run: python3 scripts/config.py check
       - name: Syntax-check web JavaScript
         run: |
           for js in web/common.js web/charts.js web/dashboard.js web/memories.js web/graph.js web/map.js; do
             node --check "$js"
           done
       - name: Unit tests (no LLM, no Chroma)
-        run: python3 -m unittest bench.tests.test_extract bench.tests.test_reconcile bench.tests.test_stats
+        run: python3 -m unittest bench.tests.test_extract bench.tests.test_reconcile bench.tests.test_stats bench.tests.test_config bench.tests.test_bootstrap_logic

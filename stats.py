@@ -186,7 +186,7 @@ def _task_stats(tasks: Any, now: datetime, queue_depth: int) -> dict[str, Any]:
 
 
 def build_stats(rows: list[dict[str, Any]], tasks: Any = None, *,
-                user_id: str = "xharlse", scan_limit: int = SCAN_LIMIT_DEFAULT,
+                user_id: str = "me", scan_limit: int = SCAN_LIMIT_DEFAULT,
                 queue_depth: int = 0, now: Optional[datetime] = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     rows = [r for r in (rows or []) if isinstance(r, dict) and r.get("id")]

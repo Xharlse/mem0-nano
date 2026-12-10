@@ -28,7 +28,7 @@ def fetch(api, key, user_id, limit):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--api', default='http://127.0.0.1:8000')
-    ap.add_argument('--user-id', default='xharlse')
+    ap.add_argument('--user-id', default='me')
     ap.add_argument('--limit', type=int, default=1000)
     ap.add_argument('--threshold', type=float, default=0.62)
     ap.add_argument('--out', required=True)

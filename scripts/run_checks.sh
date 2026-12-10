@@ -4,11 +4,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-python3 -m py_compile \
-  app.py extract.py stats.py \
-  bench/reconcile.py bench/run_search.py bench/run_suite.py \
-  bench/tests/test_extract.py bench/tests/test_reconcile.py bench/tests/test_api.py \
-  bench/tests/test_stats.py
+python3 - <<'PY'
+import pathlib
+files = "app.py deploy.py extract.py stats.py scripts/config.py scripts/client-config.py clients/mem0_mcp_bridge.py bench/reconcile.py bench/run_search.py bench/run_suite.py bench/tests/test_extract.py bench/tests/test_reconcile.py bench/tests/test_api.py bench/tests/test_stats.py bench/tests/test_config.py bench/tests/test_bootstrap_logic.py".split()
+for name in files:
+    compile(pathlib.Path(name).read_text(encoding="utf-8"), name, "exec")
+print(f"compiled {len(files)} files")
+PY
+
+# Deployment config must validate (profile/network/auth rules).
+python3 scripts/config.py check
+
+# Private production artifacts must never be tracked.
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if git ls-files | grep -E '^(mem0_data|mem0_data-standalone)/|^mem0-nano\.local\.toml$|^\.env$|(^|/)client\.env$'; then
+    echo "private artifact tracked in git" >&2
+    exit 1
+  fi
+fi
 
 # Web assets: syntax-check every JS file shipped in web/ (local, no build).
 if command -v node >/dev/null 2>&1; then
@@ -26,7 +39,7 @@ if grep -rnE 'https?://(cdn|unpkg|jsdelivr|fonts\.g|cdn\.)' web/ ; then
   exit 1
 fi
 
-python3 -m unittest bench.tests.test_extract bench.tests.test_reconcile bench.tests.test_stats
+python3 -m unittest bench.tests.test_extract bench.tests.test_reconcile bench.tests.test_stats bench.tests.test_config bench.tests.test_bootstrap_logic
 
 if [ "${MEM0_TEST_API:-0}" = "1" ]; then
   python3 -m unittest bench.tests.test_api
