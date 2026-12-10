@@ -60,6 +60,9 @@ DEFAULT_EXTRACTION_PROMPT = (
 )
 EXTRACT_MODE = os.getenv("EXTRACT_MODE", "mem0").strip().lower()  # mem0|own
 ENTITY_BOOST = os.getenv("ENTITY_BOOST", "0").strip().lower() in {"1", "true", "yes", "on"}
+# UI edit mode (corrections endpoint + browser controls). Off by default:
+# enabling it is an explicit deployment choice (MEM0_UI_EDIT=1).
+UI_EDIT_ENABLED = os.getenv("MEM0_UI_EDIT", "0").strip().lower() in {"1", "true", "yes", "on"}
 
 _EXTRA_LOG_KEYS = (
     "event",
@@ -794,6 +797,7 @@ def _public_config() -> dict:
         "auth_mode": MEM0_AUTH_MODE,
         "auth_enabled": bool(MEM0_API_KEY),
         "bootstrap_allowed": MEM0_BOOTSTRAP_ALLOWED,
+        "ui_edit": UI_EDIT_ENABLED,
     }
 
 
@@ -862,6 +866,11 @@ class UpdateRequest(BaseModel):
     supersedes: Optional[str] = None
 
 
+class CorrectionRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=16000)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
 class DeleteManyRequest(BaseModel):
     ids: list[str] = Field(..., min_length=1)
 
@@ -890,6 +899,7 @@ def root(response: Response) -> dict:
             "stats": "GET /stats?user_id=<id> (auth)",
             "lineage": "GET /memories/{memory_id}/lineage (auth)",
             "memories": "GET /memories?include_superseded=true&as_of=<iso8601> (auth)",
+            "corrections": "POST /memories/{memory_id}/corrections (auth, requires MEM0_UI_EDIT=1)",
             "search": "POST /search (auth)",
         },
         "hint": "The API is REST-only: every other endpoint requires Authorization: Bearer <MEM0_API_KEY>. The web UI lives at /ui (served with the server-embedded token, tailnet/localhost only).",
@@ -1557,6 +1567,91 @@ def update_memory(memory_id: str, request: UpdateRequest) -> dict:
         raise HTTPException(status_code=500, detail="update_memory_failed") from exc
     logger.info("update_memory_completed", extra={"event": "update_memory_completed", "status": "ok"})
     return {"status": "ok", "id": memory_id, "result": result}
+
+
+@app.post("/memories/{memory_id}/corrections", status_code=201, dependencies=[Depends(require_auth)])
+def create_correction(memory_id: str, request: CorrectionRequest) -> dict:
+    """Chain-preserving correction used by the opt-in UI edit mode.
+
+    Creates a new revision (infer=False, supersedes=<old>, rev+1) and only
+    then retires the old row, mirroring update_memory: a crash between the
+    two leaves both active but linked, which TEMPORAL_RECONCILE can repair.
+    Nothing is overwritten in place.
+    """
+    if not UI_EDIT_ENABLED:
+        raise HTTPException(status_code=403, detail="ui_edit_disabled")
+    text = (request.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="text must not be empty")
+    secret_kind = _find_secret(text)
+    if secret_kind:
+        raise HTTPException(status_code=400, detail=f"Refused: text appears to contain a secret ({secret_kind}).")
+    try:
+        existing = memory.get(memory_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        existing_meta = dict(existing.get("metadata") or {})
+        if str(existing_meta.get("status") or "active").strip().lower() == "superseded":
+            raise HTTPException(status_code=409,
+                                detail="cannot correct a retired row; correct the chain head instead")
+        try:
+            old_rev = int(existing_meta.get("rev") or 1)
+        except (TypeError, ValueError):
+            old_rev = 1
+        valid_from = _utc_now()
+        metadata = dict(existing_meta)
+        metadata.pop("superseded_by", None)
+        metadata.pop("valid_until", None)
+        metadata.update({
+            "status": "active",
+            "valid_from": valid_from,
+            "rev": old_rev + 1,
+            "supersedes": memory_id,
+            "entities": extract.entities_json(text),
+        })
+        note = (request.note or "").strip()
+        if note:
+            metadata["correction_note"] = note[:500]
+        else:
+            metadata.pop("correction_note", None)
+        if "tags" in metadata:
+            metadata["tags"] = ",".join(_normalize_tags(metadata.get("tags")))
+        metadata = _provenance_metadata(
+            metadata, infer=False, source="api.ui.correction", supersedes=memory_id)
+        user_id = existing.get("user_id") or existing_meta.get("user_id") or DEFAULT_USER
+        agent_id = existing.get("agent_id") or existing_meta.get("agent") or None
+        add_kwargs: dict[str, Any] = {
+            "user_id": user_id,
+            "metadata": metadata,
+            "infer": False,
+        }
+        if agent_id:
+            add_kwargs["agent_id"] = agent_id
+        result = memory.add(text, **add_kwargs)
+        items = result.get("results") if isinstance(result, dict) else result
+        new_id = None
+        if isinstance(items, list) and items and isinstance(items[0], dict):
+            new_id = items[0].get("id")
+        if not new_id:
+            raise HTTPException(status_code=500, detail="correction_failed: no new memory id returned")
+        # Link first (the new row already points back via supersedes), then
+        # retire the old row at the same instant the new one became valid.
+        memory.update(memory_id, metadata={
+            "status": "superseded",
+            "superseded_by": new_id,
+            "valid_until": valid_from,
+        })
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("correction_failed", extra={"event": "correction_failed", "status": "error"})
+        raise HTTPException(status_code=500, detail="correction_failed") from exc
+    logger.info(
+        "correction_completed",
+        extra={"event": "correction_completed", "status": "ok",
+               "memory_id": memory_id, "new_memory_id": new_id},
+    )
+    return {"status": "ok", "id": new_id, "supersedes": memory_id, "result": result}
 
 
 @app.get("/memories/{memory_id}/history", dependencies=[Depends(require_auth)])

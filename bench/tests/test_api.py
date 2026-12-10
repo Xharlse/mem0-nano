@@ -207,6 +207,69 @@ class TestApiFast(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
+                     and os.environ.get("MEM0_TEST_UI_EDIT", "0") == "0",
+                     "disabled-edit run: MEM0_TEST_API=1 MEM0_TEST_UI_EDIT=0 vs bench with MEM0_UI_EDIT=0")
+class TestApiCorrectionsDisabled(unittest.TestCase):
+    def test_correction_403_when_ui_edit_disabled(self):
+        user = f"apitest{int(time.time() * 1000)}_noedit"
+        mid = add(f"El puerto de {user} es 8000.", user=user)["events"][0]["id"]
+        status, cfg = req("GET", "/config")
+        self.assertEqual(status, 200)
+        self.assertFalse(cfg["result"].get("ui_edit"), cfg)
+        status, r = req("POST", f"/memories/{mid}/corrections",
+                        {"text": f"El puerto de {user} es 9000."})
+        self.assertEqual(status, 403)
+        self.assertEqual(r.get("detail"), "ui_edit_disabled")
+
+
+@unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
+                     and os.environ.get("MEM0_TEST_UI_EDIT") == "1",
+                     "set MEM0_TEST_API=1 MEM0_TEST_UI_EDIT=1 vs bench with MEM0_UI_EDIT=1")
+class TestApiCorrections(unittest.TestCase):
+    def setUp(self):
+        self.user = f"apitest{int(time.time() * 1000)}_corr"
+        self.a = add(f"El puerto de {self.user} es 8000.", user=self.user)["events"][0]["id"]
+
+    def test_correction_chain(self):
+        status, cfg = req("GET", "/config")
+        self.assertEqual(status, 200)
+        self.assertTrue(cfg["result"].get("ui_edit"), cfg)
+        status, r = req("POST", f"/memories/{self.a}/corrections",
+                        {"text": f"El puerto de {self.user} es 9000.",
+                         "note": "port changed after migration"})
+        self.assertEqual(status, 201, r)
+        new_id = r["id"]
+        self.assertEqual(r["supersedes"], self.a)
+        _, old = req("GET", f"/memories/{self.a}")
+        old_meta = old["result"]["metadata"]
+        self.assertEqual(old_meta["status"], "superseded")
+        self.assertEqual(old_meta["superseded_by"], new_id)
+        self.assertTrue(old_meta.get("valid_until"))
+        _, new = req("GET", f"/memories/{new_id}")
+        new_meta = new["result"]["metadata"]
+        self.assertEqual(new["result"]["memory"], f"El puerto de {self.user} es 9000.")
+        self.assertEqual(new_meta["status"], "active")
+        self.assertEqual(new_meta["supersedes"], self.a)
+        self.assertEqual(int(new_meta["rev"]), 2)
+        self.assertEqual(new_meta["valid_from"], old_meta["valid_until"])
+        self.assertEqual(new_meta.get("correction_note"), "port changed after migration")
+        _, lin = req("GET", f"/memories/{self.a}/lineage")
+        self.assertEqual([n["status"] for n in lin["result"]["chain"]],
+                         ["superseded", "active"])
+        self.assertEqual(lin["result"]["current_id"], new_id)
+        # A retired row cannot be corrected again (that would fork the chain).
+        status, _ = req("POST", f"/memories/{self.a}/corrections",
+                        {"text": f"El puerto de {self.user} es 7000."})
+        self.assertEqual(status, 409)
+
+    def test_secret_text_rejected(self):
+        status, r = req("POST", f"/memories/{self.a}/corrections",
+                        {"text": "El puerto usa api_key=abcd1234xyzsecret"})
+        self.assertEqual(status, 400)
+        self.assertIn("secret", r.get("detail", ""))
+
+
+@unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
                      and os.environ.get("MEM0_TEST_LLM") == "1",
                      "set MEM0_TEST_API=1 MEM0_TEST_LLM=1 against a bench API with LLM")
 class TestApiLlm(unittest.TestCase):

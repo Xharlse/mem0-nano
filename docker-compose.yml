@@ -47,6 +47,7 @@ services:
       MEM0_BOOTSTRAP_ALLOWED: "${MEM0_BOOTSTRAP_ALLOWED:-1}"
       MEM0_NETWORK_MODE: "${MEM0_NETWORK_MODE:-local}"
       MEM0_DEFAULT_USER: "${MEM0_DEFAULT_USER:-me}"
+      MEM0_UI_EDIT: "${MEM0_UI_EDIT:-0}"
       MEM0_API_KEY: "${MEM0_API_KEY:-}"
       MEM0_TOKEN_FILE: /data/auth_token
       MEM0_DIR: /data/mem0
