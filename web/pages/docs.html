@@ -1,5 +1,5 @@
 <h1>Documentation · mem0-nano</h1>
-<p class="muted">mem0-nano is a persistent memory service for agents: FastAPI + Mem0 + Chroma, with the extraction LLM behind llama.cpp. This interface is read-only; agents write through the API/MCP.</p>
+<p class="muted">mem0-nano is a persistent memory service for agents: FastAPI + Mem0 + Chroma, with the extraction LLM behind llama.cpp. This interface is read-only by default; agents write through the API/MCP. If the server is started with <code>MEM0_UI_EDIT=1</code>, the Memories tab additionally offers opt-in corrections (new revision, old row retired — never an in-place overwrite).</p>
 
 <h3>Index</h3>
 <p><a href="#architecture">Architecture</a> · <a href="#quickstart">Quickstart</a> · <a href="#endpoints">Endpoints</a> · <a href="#temporal">Temporal model</a> · <a href="#map">Honest map</a> · <a href="#security">Security</a> · <a href="#operations">Operations</a> · <a href="#limits">Limits</a></p>
@@ -50,6 +50,7 @@ curl http://127.0.0.1:8000/health
 <tr><td><code>GET /memories</code></td><td>yes</td><td>Listing with filters and <code>offset</code></td></tr>
 <tr><td><code>GET /memories/{id}/lineage</code></td><td>yes</td><td>Full revision chain (+ <code>truncated</code>/<code>warnings</code>)</td></tr>
 <tr><td><code>PATCH /memories/{id}</code></td><td>yes</td><td>Edit / supersede with invariants (400/409)</td></tr>
+<tr><td><code>POST /memories/{id}/corrections</code></td><td>yes</td><td>Chain-preserving correction for the opt-in UI edit mode (<code>MEM0_UI_EDIT=1</code> only; 403 otherwise). Creates rev+1 and retires the old row; secret-shaped text rejected (400)</td></tr>
 <tr><td><code>GET /graph/data</code></td><td>yes</td><td>Map nodes/edges (no invented relationships)</td></tr>
 <tr><td><code>GET /graph</code> · <code>GET /map</code></td><td>page</td><td>307 to <code>/ui/graph</code> and <code>/ui/map</code> (compatibility)</td></tr>
 </table>
@@ -71,6 +72,7 @@ curl http://127.0.0.1:8000/health
 <ul>
 <li>Real golden <code>supersedes</code> edges from the temporal chain.</li>
 <li>Memory ↔ entity edges with weight <code>1/√df</code> (rare literals weigh more).</li>
+<li>Edge length encodes relation strength (stronger = shorter): rare entities sit close to their memories, common ones drift farther. The “Weighted distances” toggle restores the fixed-length layout for comparison.</li>
 <li>Clusters by project (real project names, nothing invented).</li>
 </ul>
 <p>The force simulation sleeps once the layout settles (260-step budget) and never rotates on its own: it only moves with your drag. Zoom with pinch/scroll or the <code>−</code>/<code>+</code> buttons, and "Reset view".</p>
@@ -83,7 +85,8 @@ curl http://127.0.0.1:8000/health
 <li>The <code>/ui/*</code> pages embed the server token in the HTML because they are only reachable via tailnet/localhost, and that embedded token is used automatically (a manually pasted token only serves as a fallback if the server embedded none). Anyone who can open those pages can read the token: if you lose a device, rotate <code>MEM0_API_KEY</code> and recreate the container.</li>
 <li>Pages are served with <code>Cache-Control: no-store</code> and assets carry a hash version: a deployment never leaves stale JS on mobile.</li>
 <li>Swagger/OpenAPI remains disabled (FastAPI's <code>/docs</code> does not exist); this page is static documentation.</li>
-<li>The anti-secret guard rejects texts that look like secrets in <code>POST /add</code>.</li>
+<li>The anti-secret guard rejects texts that look like secrets in <code>POST /add</code> and in UI corrections.</li>
+<li>UI editing is off unless the server runs with <code>MEM0_UI_EDIT=1</code> (<code>GET /config</code> reports <code>ui_edit</code>). The browser toggle is only a session affordance: the server gate is the real control, and the endpoint still needs the bearer token.</li>
 </ul>
 </details>
 
@@ -105,7 +108,7 @@ python3 bench/check_graph.py --api http://127.0.0.1:8000 --user-id your-user-id 
 <details id="limits"><summary>Known limits and roadmap</summary>
 <ul>
 <li>Scan capped at 1,000 rows: the dashboard marks <code>truncated</code> instead of lying; <code>offset</code> is best-effort.</li>
-<li>The UI is read-only at this stage (no editing/superseding/deleting from the browser).</li>
+<li>The UI is read-only by default. With <code>MEM0_UI_EDIT=1</code> the Memories tab can save corrections that keep history; there is still no delete-from-browser control.</li>
 <li>Recall bounded by search top-k; paraphrase dedupe without hard literals depends on the adjudicator.</li>
 <li>No automatic TTL: obsolete items are superseded manually or with <code>reconcile</code>.</li>
 <li>This project is published on GitHub as <strong>mem0-nano</strong>.</li>

@@ -43,6 +43,7 @@ docker run -d --name mem0-bench-api \
   -e "EXTRACT_MODE=${EXTRACT_MODE:-mem0}" \
   -e "EXTRACT_SUPERSEDE=${EXTRACT_SUPERSEDE:-chain}" \
   -e "ENTITY_BOOST=${ENTITY_BOOST:-0}" \
+  -e "MEM0_UI_EDIT=${MEM0_UI_EDIT:-0}" \
   -e MEM0_DIR=/data/mem0 \
   -e DEPLOY_PROFILE=bench \
   -e MEM0_AUTH_MODE=disabled \
@@ -55,6 +56,7 @@ docker run -d --name mem0-bench-api \
   -v "${ROOT}/app.py:/app/app.py:ro" \
   -v "${ROOT}/deploy.py:/app/deploy.py:ro" \
   -v "${ROOT}/extract.py:/app/extract.py:ro" \
+  -v "${ROOT}/prompts.json:/app/prompts.json:ro" \
   -v "${ROOT}/stats.py:/app/stats.py:ro" \
   -v "${ROOT}/web:/app/web:ro" \
   "$IMAGE_API" >/dev/null

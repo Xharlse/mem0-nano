@@ -5,6 +5,8 @@ services:
     image: ghcr.io/ggml-org/llama.cpp:server
     container_name: "${COMPOSE_PROJECT_NAME:-mem0-nano}-llamacpp"
     restart: unless-stopped
+    # Router holds both GGUF presets + KV cache; raise on OOM, see
+    # "Sizing & resources" in docs/CONFIGURATION.md.
     mem_limit: 2g
     oom_score_adj: -500
     command:
@@ -24,6 +26,7 @@ services:
     container_name: "${COMPOSE_PROJECT_NAME:-mem0-nano}-api"
     restart: unless-stopped
     stop_grace_period: 60s
+    # API + Chroma; idle ~150 MiB, raise if large scans OOM (see CONFIGURATION.md).
     mem_limit: 512m
     depends_on:
       - llama-router
@@ -44,6 +47,7 @@ services:
       MEM0_BOOTSTRAP_ALLOWED: "${MEM0_BOOTSTRAP_ALLOWED:-1}"
       MEM0_NETWORK_MODE: "${MEM0_NETWORK_MODE:-local}"
       MEM0_DEFAULT_USER: "${MEM0_DEFAULT_USER:-me}"
+      MEM0_UI_EDIT: "${MEM0_UI_EDIT:-0}"
       MEM0_API_KEY: "${MEM0_API_KEY:-}"
       MEM0_TOKEN_FILE: /data/auth_token
       MEM0_DIR: /data/mem0

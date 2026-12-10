@@ -15,6 +15,7 @@ import re
 import time
 import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("mem0-nano-api")
@@ -106,6 +107,96 @@ Reglas:
 Si dudas entre ADD y NOOP, elige NOOP.
 Para UPDATE, "merged" debe ser UNA sola frase canónica con el valor final correcto (sin mencionar el valor viejo, sin "HECHO NUEVO", sin copiar la memoria entera).
 Campos: {"decision":"ADD|UPDATE|NOOP","merged":"texto final o vacío"}"""
+
+_BUILTIN_EXTRACTION_PROMPT = EXTRACTION_PROMPT
+_BUILTIN_EXTRACTION_PROMPT_ES = EXTRACTION_PROMPT_ES
+_BUILTIN_ADJUDICATE_PROMPT = ADJUDICATE_PROMPT
+_BUILTIN_ADJUDICATE_PROMPT_ES = ADJUDICATE_PROMPT_ES
+
+# --- prompts.json (customizable prompts, no extra dependencies) ----------
+# Default: prompts.json next to this module. EXTRACT_PROMPTS_FILE overrides
+# the path. An explicit file must exist and validate; when no file is found
+# at the default path the builtin constants above act as fallback.
+EXTRACT_PROMPTS_FILE = os.getenv("EXTRACT_PROMPTS_FILE", "").strip()
+
+
+def _fallback_prompts_data() -> dict[str, Any]:
+    return {
+        "version": "v6-bilingual",
+        "extraction": {"en": _BUILTIN_EXTRACTION_PROMPT, "es": _BUILTIN_EXTRACTION_PROMPT_ES},
+        "adjudicate": {
+            "en": _BUILTIN_ADJUDICATE_PROMPT,
+            "es": _BUILTIN_ADJUDICATE_PROMPT_ES,
+            "labels": {
+                "en": {"memory": "MEMORY", "fact": "NEW FACT"},
+                "es": {"memory": "MEMORIA", "fact": "HECHO NUEVO"},
+            },
+        },
+    }
+
+
+def _require_str(data: Any, *keys: str, source: str) -> str:
+    cur: Any = data
+    for key in keys:
+        if not isinstance(cur, dict) or key not in cur:
+            raise ValueError(
+                f"prompts file {source}: missing required key {'.'.join(keys)!r}")
+        cur = cur[key]
+    if not isinstance(cur, str) or not cur.strip():
+        raise ValueError(
+            f"prompts file {source}: {'.'.join(keys)!r} must be a non-empty string")
+    return cur
+
+
+def _validate_prompts_data(data: Any, source: str) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise ValueError(f"prompts file {source}: top level must be a JSON object")
+    if "version" in data and not isinstance(data["version"], str):
+        raise ValueError(f"prompts file {source}: 'version' must be a string")
+    for lang in ("en", "es"):
+        _require_str(data, "extraction", lang, source=source)
+        _require_str(data, "adjudicate", lang, source=source)
+        _require_str(data, "adjudicate", "labels", lang, "memory", source=source)
+        _require_str(data, "adjudicate", "labels", lang, "fact", source=source)
+    return data
+
+
+def _load_prompts_data(path: str | Path | None = None) -> dict[str, Any]:
+    """Load and validate prompts.json.
+
+    ``path`` (or EXTRACT_PROMPTS_FILE) makes the file explicit: it must
+    exist and validate. Without either, a missing default file falls back
+    to the builtin constants.
+    """
+    explicit = path is not None or bool(EXTRACT_PROMPTS_FILE)
+    if path is not None:
+        prompts_path = Path(path)
+    elif EXTRACT_PROMPTS_FILE:
+        prompts_path = Path(EXTRACT_PROMPTS_FILE)
+    else:
+        prompts_path = Path(__file__).resolve().parent / "prompts.json"
+    if not prompts_path.is_file():
+        if explicit:
+            raise RuntimeError(f"prompts file not found: {prompts_path}")
+        return _fallback_prompts_data()
+    try:
+        data = json.loads(prompts_path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"invalid prompts JSON in {prompts_path}: {exc}") from exc
+    try:
+        return _validate_prompts_data(data, str(prompts_path))
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
+PROMPTS_DATA = _load_prompts_data()
+EXTRACTION_PROMPT = PROMPTS_DATA["extraction"]["en"]
+EXTRACTION_PROMPT_ES = PROMPTS_DATA["extraction"]["es"]
+ADJUDICATE_PROMPT = PROMPTS_DATA["adjudicate"]["en"]
+ADJUDICATE_PROMPT_ES = PROMPTS_DATA["adjudicate"]["es"]
+# Env wins over the JSON version; see docs/CONFIGURATION.md.
+EXTRACT_PROMPT_VERSION = os.getenv("EXTRACT_PROMPT_VERSION", "").strip() or str(
+    PROMPTS_DATA.get("version") or "v6-bilingual")
 
 
 ADJUDICATE_SCHEMA = {
@@ -567,9 +658,10 @@ def _extraction_prompt(text: str) -> tuple[str, str]:
 
 def _adjudicate_prompt(fact: str) -> tuple[str, str, str]:
     """(system prompt, memory label, fact label) for the fact's language."""
+    labels = PROMPTS_DATA["adjudicate"]["labels"]
     if EXTRACT_PROMPT_LANG == "es" or (EXTRACT_PROMPT_LANG == "auto" and _looks_spanish(fact)):
-        return ADJUDICATE_PROMPT_ES, "MEMORIA", "HECHO NUEVO"
-    return ADJUDICATE_PROMPT, "MEMORY", "NEW FACT"
+        return ADJUDICATE_PROMPT_ES, labels["es"]["memory"], labels["es"]["fact"]
+    return ADJUDICATE_PROMPT, labels["en"]["memory"], labels["en"]["fact"]
 
 
 def extract_facts(text: str, *, stats: dict[str, Any] | None = None) -> tuple[list[str], dict[str, Any]]:

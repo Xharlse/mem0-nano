@@ -69,6 +69,10 @@ th{color:var(--muted);font-weight:600;font-size:.8rem}
 dialog{background:var(--panel);color:var(--text);border:1px solid #333;border-radius:14px;max-width:440px;width:calc(100% - 32px);padding:18px}
 dialog::backdrop{background:rgba(0,0,0,.65)}
 dialog input{width:100%}
+dialog textarea{width:100%;background:var(--panel2);border:1px solid #333;color:var(--text);border-radius:9px;padding:9px 11px;font-size:.95rem}
+.edit-bar{margin:0 0 12px}
+#correction-error{color:#ffb9b9;min-height:1.2em;white-space:pre-wrap}
+#edit-result .banner{margin:0 0 12px}
 pre{background:#0d0d14;border:1px solid #23232f;border-radius:10px;padding:12px;overflow:auto;font-size:.82rem;line-height:1.45}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85em}
 details{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin:10px 0}

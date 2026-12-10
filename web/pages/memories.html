@@ -1,5 +1,13 @@
 <h1>Memories</h1>
-<p class="muted">Browse the contents of the memory. Read-only: nothing is edited or deleted from here. Click "Chain (lineage)" to view a fact's lineage.</p>
+<p class="muted" id="memories-intro">Browse the contents of the memory. Read-only: nothing is edited or deleted from here. Click "Chain (lineage)" to view a fact's lineage.</p>
+<div id="edit-bar" class="card edit-bar" hidden>
+  <span id="edit-note" class="muted">Editing is enabled on this server (MEM0_UI_EDIT=1). Corrections create a new revision and retire the current row; history is kept.</span>
+  <div class="row">
+    <button id="edit-toggle" type="button" class="btn">Enable editing</button>
+    <span id="edit-state" class="muted" role="status"></span>
+  </div>
+</div>
+<div id="edit-result"></div>
 <div id="status" role="status"></div>
 <form id="filters" class="card" style="padding:12px 14px">
   <div class="mtoolbar">
@@ -32,3 +40,18 @@
   <span id="page-info2" class="muted">—</span>
   <button id="next2" class="btn" type="button">Next →</button>
 </div>
+<dialog id="correction-dialog" aria-labelledby="correction-title">
+  <form method="dialog" id="correction-form">
+    <h2 id="correction-title">Correct memory</h2>
+    <p class="muted" id="correction-warning">This creates a new revision and retires the current row. The old text stays in the lineage.</p>
+    <label for="correction-text">Corrected text</label>
+    <textarea id="correction-text" rows="4"></textarea>
+    <label for="correction-note">Note (optional)</label>
+    <input id="correction-note" type="text" maxlength="500" placeholder="Why is this corrected?">
+    <p id="correction-error" class="muted" role="alert"></p>
+    <div class="row">
+      <button id="correction-save" type="submit" class="btn primary">Save correction</button>
+      <button id="correction-cancel" type="button" class="btn">Cancel</button>
+    </div>
+  </form>
+</dialog>

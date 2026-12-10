@@ -5,6 +5,11 @@ Run with a fresh bench API:
   EXTRACT_MODE=own bench/launch_model.sh lfm3-1.7b
   MEM0_TEST_API=1 python3 -m unittest bench.tests.test_api -v
   MEM0_TEST_API=1 MEM0_TEST_LLM=1 python3 -m unittest bench.tests.test_api -v  # + LLM case
+  # Corrections (bench must be launched with the matching MEM0_UI_EDIT):
+  MEM0_UI_EDIT=1 bench/launch_model.sh lfm3-1.7b
+  MEM0_TEST_API=1 MEM0_UI_EDIT=1 python3 -m unittest bench.tests.test_api.TestApiCorrections -v
+  MEM0_UI_EDIT=0 bench/launch_model.sh lfm3-1.7b
+  MEM0_TEST_API=1 MEM0_UI_EDIT=0 python3 -m unittest bench.tests.test_api.TestApiCorrectionsDisabled -v
 """
 import json
 import os
@@ -15,6 +20,10 @@ import urllib.request
 
 API = os.environ.get("MEM0_TEST_URL", "http://127.0.0.1:18000")
 KEY = os.environ.get("MEM0_TEST_API_KEY", "")
+# Correction tests need to know which mode the bench was launched in.
+# Accept MEM0_TEST_UI_EDIT (test-runner flag) or MEM0_UI_EDIT (bench flag),
+# mirroring how bench/launch_model.sh reads the latter.
+UI_EDIT_TEST = os.environ.get("MEM0_TEST_UI_EDIT") or os.environ.get("MEM0_UI_EDIT") or "0"
 
 
 def req(method, path, body=None):
@@ -139,12 +148,16 @@ class TestApiFast(unittest.TestCase):
         self.assertIn('id="zin"', html)
         self.assertIn('id="zout"', html)
         self.assertIn('id="zreset"', html)
+        self.assertIn('id="t-dist"', html)
+        self.assertIn("stronger = shorter", html)
         self.assertIn("map-frame", html)  # map inside a frame
         self.assertNotIn("yaw+=0.0012", html)  # no automatic rotation
         with urllib.request.urlopen(API + "/ui/static/map.js", timeout=30) as resp:
             self.assertEqual(resp.status, 200)
             js = resp.read().decode("utf-8")
         self.assertIn("/graph/data", js)
+        self.assertIn("restFor", js)
+        self.assertIn("ENT_REST_MIN", js)
         self.assertIn("ResizeObserver", js)
         self.assertNotIn("yaw+=0.0012", js)  # no automatic rotation
         status, r = req("GET", f"/graph/data?user_id={self.user}")
@@ -200,6 +213,147 @@ class TestApiFast(unittest.TestCase):
         _, r2 = req("GET", f"/memories?user_id={self.user}&limit=2&offset=2&include_superseded=true")
         self.assertEqual(len(r1["result"]["results"]), 2)
         self.assertEqual(len(r2["result"]["results"]), 1)
+
+
+@unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
+                     and UI_EDIT_TEST == "0",
+                     "disabled-edit run: MEM0_TEST_API=1 MEM0_UI_EDIT=0 vs bench with MEM0_UI_EDIT=0")
+class TestApiCorrectionsDisabled(unittest.TestCase):
+    def test_correction_403_when_ui_edit_disabled(self):
+        user = f"apitest{int(time.time() * 1000)}_noedit"
+        mid = add(f"El puerto de {user} es 8000.", user=user)["events"][0]["id"]
+        status, cfg = req("GET", "/config")
+        self.assertEqual(status, 200)
+        self.assertFalse(cfg["result"].get("ui_edit"), cfg)
+        status, r = req("POST", f"/memories/{mid}/corrections",
+                        {"text": f"El puerto de {user} es 9000."})
+        self.assertEqual(status, 403)
+        self.assertEqual(r.get("detail"), "ui_edit_disabled")
+        # The edit bar ships hidden; memories.js only unhides it when
+        # /config reports ui_edit=true, and correction buttons need the
+        # per-session toggle on top of that.
+        with urllib.request.urlopen(API + "/ui/memories", timeout=30) as resp:
+            html = resp.read().decode("utf-8")
+        self.assertIn('id="edit-bar" class="card edit-bar" hidden', html)
+
+
+@unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
+                     and UI_EDIT_TEST == "1",
+                     "set MEM0_TEST_API=1 MEM0_UI_EDIT=1 vs bench with MEM0_UI_EDIT=1")
+class TestApiCorrections(unittest.TestCase):
+    def setUp(self):
+        self.user = f"apitest{int(time.time() * 1000)}_corr"
+        self.a = add(f"El puerto de {self.user} es 8000.", user=self.user)["events"][0]["id"]
+
+    def test_correction_chain(self):
+        status, cfg = req("GET", "/config")
+        self.assertEqual(status, 200)
+        self.assertTrue(cfg["result"].get("ui_edit"), cfg)
+        status, r = req("POST", f"/memories/{self.a}/corrections",
+                        {"text": f"El puerto de {self.user} es 9000.",
+                         "note": "port changed after migration"})
+        self.assertEqual(status, 201, r)
+        new_id = r["id"]
+        self.assertEqual(r["supersedes"], self.a)
+        _, old = req("GET", f"/memories/{self.a}")
+        old_meta = old["result"]["metadata"]
+        self.assertEqual(old_meta["status"], "superseded")
+        self.assertEqual(old_meta["superseded_by"], new_id)
+        self.assertTrue(old_meta.get("valid_until"))
+        _, new = req("GET", f"/memories/{new_id}")
+        new_meta = new["result"]["metadata"]
+        self.assertEqual(new["result"]["memory"], f"El puerto de {self.user} es 9000.")
+        self.assertEqual(new_meta["status"], "active")
+        self.assertEqual(new_meta["supersedes"], self.a)
+        self.assertEqual(int(new_meta["rev"]), 2)
+        self.assertEqual(new_meta["valid_from"], old_meta["valid_until"])
+        self.assertEqual(new_meta.get("correction_note"), "port changed after migration")
+        _, lin = req("GET", f"/memories/{self.a}/lineage")
+        self.assertEqual([n["status"] for n in lin["result"]["chain"]],
+                         ["superseded", "active"])
+        self.assertEqual(lin["result"]["current_id"], new_id)
+        # A retired row cannot be corrected again (that would fork the chain).
+        status, _ = req("POST", f"/memories/{self.a}/corrections",
+                        {"text": f"El puerto de {self.user} es 7000."})
+        self.assertEqual(status, 409)
+
+    def test_secret_text_rejected(self):
+        status, r = req("POST", f"/memories/{self.a}/corrections",
+                        {"text": "El puerto usa api_key=abcd1234xyzsecret"})
+        self.assertEqual(status, 400)
+        self.assertIn("secret", r.get("detail", ""))
+
+    def test_ui_edit_assets(self):
+        with urllib.request.urlopen(API + "/ui/memories", timeout=30) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+        self.assertIn('id="edit-bar"', html)
+        self.assertIn('id="correction-dialog"', html)
+        self.assertIn('id="edit-toggle"', html)
+        self.assertIn("Enable editing", html)
+        self.assertIn('id="app-foot"', html)
+        with urllib.request.urlopen(API + "/ui/static/memories.js", timeout=30) as resp:
+            js = resp.read().decode("utf-8")
+        self.assertIn("/corrections", js)
+        self.assertIn("ui_edit", js)
+        self.assertIn("Enable editing", js)
+        self.assertIn("editingEnabled", js)
+        self.assertNotIn("innerHTML", js)
+
+
+@unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
+                     and os.environ.get("MEM0_TEST_LLM") == "1",
+                     "set MEM0_TEST_API=1 MEM0_TEST_LLM=1 against a bench API with LLM")
+class TestApiPipeline(unittest.TestCase):
+    """Full flow: add (infer) -> correction (infer) -> list -> search ->
+    lineage -> graph edges."""
+
+    def test_add_extract_search_lineage_graph(self):
+        user = f"pipe{int(time.time() * 1000)}"
+        add(f"El túnel de administración de {user} escucha en 127.0.0.1:8000 con lfm3-1.7b.",
+            infer=True, user=user)
+        add(f"Corrección del túnel de administración de {user}: ya no escucha en 8000; "
+            f"ahora escucha en 127.0.0.1:8787.",
+            infer=True, user=user)
+
+        status, lst = req("GET", f"/memories?user_id={user}&limit=50&include_superseded=true")
+        self.assertEqual(status, 200)
+        rows = lst["result"]["results"]
+        tunnel = [r for r in rows if "túnel" in r["memory"]]
+        active = [r for r in tunnel
+                  if ((r.get("metadata") or {}).get("status") or "active") == "active"]
+        self.assertEqual(len(active), 1, tunnel)
+        self.assertIn("8787", active[0]["memory"])
+        self.assertNotIn("8000", active[0]["memory"])
+        retired = [r for r in tunnel if r["id"] != active[0]["id"]]
+        self.assertEqual(len(retired), 1, tunnel)
+        self.assertIn("8000", retired[0]["memory"])
+
+        status, found = req("POST", "/search", {
+            "query": f"¿En qué puerto escucha el túnel de administración de {user}?",
+            "user_id": user, "limit": 5})
+        self.assertEqual(status, 200)
+        hits = found["result"]["results"]
+        self.assertTrue(
+            any("8787" in h["memory"] and isinstance(h.get("score"), (int, float))
+                for h in hits), hits)
+
+        _, lin = req("GET", f"/memories/{active[0]['id']}/lineage")
+        chain = lin["result"]["chain"]
+        self.assertEqual([n["status"] for n in chain], ["superseded", "active"])
+        self.assertEqual(lin["result"]["current_id"], active[0]["id"])
+        self.assertEqual(int(chain[-1]["rev"]), int(chain[0]["rev"]) + 1)
+
+        status, g = req("GET", f"/graph/data?user_id={user}&include_superseded=true")
+        self.assertEqual(status, 200)
+        edges = g["result"]["edges"]
+        self.assertTrue(any(
+            e["type"] == "supersedes" and e["source"] == active[0]["id"]
+            and e["target"] == retired[0]["id"] for e in edges), edges)
+        ent_edges = [e for e in edges if e["type"] == "entity"]
+        self.assertTrue(ent_edges, edges)
+        self.assertTrue(all(isinstance(e.get("weight"), (int, float)) and e["weight"] > 0
+                            for e in ent_edges), ent_edges)
 
 
 @unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"

@@ -6,8 +6,10 @@ Run: python3 -m unittest bench.tests.test_extract -v
 import json
 import os
 import sys
+import tempfile
 import unittest
 import uuid
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -465,6 +467,83 @@ class TestEnglishBilingual(DecideBase):
         chunks = extract.chunk_text(text, max_chars=500)
         self.assertGreater(len(chunks), 1)
         self.assertTrue(chunks[1].startswith(paras[3]), chunks[1][:80])
+
+
+class TestPromptsJson(unittest.TestCase):
+    def _repo_prompts(self):
+        path = Path(__file__).resolve().parents[2] / "prompts.json"
+        return path, json.loads(path.read_text(encoding="utf-8"))
+
+    def test_json_matches_builtin_constants(self):
+        _, data = self._repo_prompts()
+        fallback = extract._fallback_prompts_data()
+        self.assertEqual(data["extraction"]["en"], fallback["extraction"]["en"])
+        self.assertEqual(data["extraction"]["es"], fallback["extraction"]["es"])
+        self.assertEqual(data["adjudicate"]["en"], fallback["adjudicate"]["en"])
+        self.assertEqual(data["adjudicate"]["es"], fallback["adjudicate"]["es"])
+        # Module globals must be the JSON values.
+        self.assertEqual(extract.EXTRACTION_PROMPT, data["extraction"]["en"])
+        self.assertEqual(extract.EXTRACTION_PROMPT_ES, data["extraction"]["es"])
+        self.assertEqual(extract.ADJUDICATE_PROMPT, data["adjudicate"]["en"])
+        self.assertEqual(extract.ADJUDICATE_PROMPT_ES, data["adjudicate"]["es"])
+        self.assertEqual(
+            extract._adjudicate_prompt("The tunnel listens on port 8000."),
+            (data["adjudicate"]["en"], "MEMORY", "NEW FACT"))
+
+    def test_invalid_json_fails_clearly(self):
+        with tempfile.TemporaryDirectory() as td:
+            bad = Path(td) / "prompts.json"
+            bad.write_text("{not json", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "invalid prompts JSON"):
+                extract._load_prompts_data(bad)
+
+    def test_missing_key_fails_clearly(self):
+        _, data = self._repo_prompts()
+        del data["extraction"]["es"]
+        with tempfile.TemporaryDirectory() as td:
+            bad = Path(td) / "prompts.json"
+            bad.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "missing required key"):
+                extract._load_prompts_data(bad)
+
+    def test_missing_explicit_file_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "prompts file not found"):
+            extract._load_prompts_data("/nonexistent/prompts.json")
+
+    def test_alternate_file_via_env(self):
+        import subprocess
+
+        _, data = self._repo_prompts()
+        data = json.loads(json.dumps(data))
+        data["version"] = "env-version"
+        data["extraction"]["en"] = "ENV CUSTOM PROMPT"
+        with tempfile.TemporaryDirectory() as td:
+            alt = Path(td) / "alt-prompts.json"
+            alt.write_text(json.dumps(data), encoding="utf-8")
+            root = str(Path(__file__).resolve().parents[2])
+            env = dict(os.environ, EXTRACT_PROMPTS_FILE=str(alt))
+            env.pop("EXTRACT_PROMPT_VERSION", None)
+            out = subprocess.run(
+                [sys.executable, "-c",
+                 "import extract; print(extract.EXTRACTION_PROMPT); "
+                 "print(extract.EXTRACT_PROMPT_VERSION)"],
+                cwd=root, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.splitlines(), ["ENV CUSTOM PROMPT", "env-version"])
+
+    def test_alternate_file_loads_via_path(self):
+        _, data = self._repo_prompts()
+        data = json.loads(json.dumps(data))
+        data["version"] = "test-version"
+        data["extraction"]["en"] = "CUSTOM EN PROMPT"
+        with tempfile.TemporaryDirectory() as td:
+            alt = Path(td) / "alt-prompts.json"
+            alt.write_text(json.dumps(data), encoding="utf-8")
+            loaded = extract._load_prompts_data(alt)
+        self.assertEqual(loaded["version"], "test-version")
+        self.assertEqual(loaded["extraction"]["en"], "CUSTOM EN PROMPT")
+        # Loading an alternate file must not mutate module globals.
+        self.assertNotEqual(extract.EXTRACTION_PROMPT, "CUSTOM EN PROMPT")
 
 
 class TestBuildGraph(unittest.TestCase):

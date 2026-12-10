@@ -6,6 +6,7 @@
     <label class="toggle"><input type="checkbox" id="t-temp" checked> Temporal</label>
     <label class="toggle"><input type="checkbox" id="t-ent" checked> Entities</label>
     <label class="toggle"><input type="checkbox" id="t-sup" checked> Superseded</label>
+    <label class="toggle"><input type="checkbox" id="t-dist" checked> Weighted distances</label>
     <button id="zout" class="btn zbtn" type="button" aria-label="Zoom out">−</button>
     <button id="zin" class="btn zbtn" type="button" aria-label="Zoom in">+</button>
     <button id="zreset" type="button" class="btn">Reset view</button>
@@ -20,6 +21,7 @@
   <div class="legend">
     <span><span class="sw" style="background:#f0c674"></span>supersedes (actual)</span>
     <span><span class="sw" style="background:#8a93a6"></span>memory ↔ entity (weight 1/√df)</span>
+    <span>Edge length = relation strength (stronger = shorter)</span>
     <span>Size = degree</span>
     <span>Clusters = project</span>
     <span>No self-motion: the simulation sleeps once settled</span>

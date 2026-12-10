@@ -10,6 +10,19 @@ function dirOf(s,R){const u=hashN(s),v=hashN(s+'#2'),th=u*Math.PI*2,ph=Math.acos
 function token(){return window.Mem0UI?window.Mem0UI.getToken():(window.__MEM0_TOKEN__||'');}
 function headers(){const t=token();return t?{Authorization:'Bearer '+t}:{};}
 function showStatus(m){statusEl.textContent=m;}
+const ENT_REST_MIN=34, ENT_REST_MAX=118, SUP_REST=64;
+function edgeW(e){const w=Number(e&&e.weight);return Math.max(0.1,Math.min(1,(Number.isFinite(w)&&w>0)?w:0.5));}
+function weightedDistances(){const el=document.getElementById('t-dist');return !el||!!el.checked;}
+function restFor(e){
+  if(e.type==='supersedes')return weightedDistances()?SUP_REST:105;
+  if(!weightedDistances())return 62;
+  const w=edgeW(e);
+  return ENT_REST_MIN+(ENT_REST_MAX-ENT_REST_MIN)*(1-w);
+}
+function springK(e){
+  if(e.type!=='entity'||!weightedDistances())return 0.02;
+  return 0.012+0.018*edgeW(e);
+}
 let W=0,H=0,DPR=1,nodes=[],edges=[],clusters=[],byId=new Map(),projAnchor={};
 let yaw=0.4,pitch=-0.35,zoom=1,selected=null;
 function resize(){const r=cv.getBoundingClientRect();DPR=Math.min(window.devicePixelRatio||1,2);W=r.width;H=r.height;cv.width=W*DPR;cv.height=H*DPR;}
@@ -32,9 +45,9 @@ function step(){
   for(const e of edges){if(e.type!=='entity')continue;const m=byId.get(e.source);if(!m)continue;const c=cent[e.target]||(cent[e.target]=[0,0,0,0]);c[0]+=m.x;c[1]+=m.y;c[2]+=m.z;c[3]++;}
   for(const n of nodes){if(n.kind!=='entity')continue;const c=cent[n.id];if(!c)continue;n.vx+=(c[0]/c[3]-n.x)*0.03;n.vy+=(c[1]/c[3]-n.y)*0.03;n.vz+=(c[2]/c[3]-n.z)*0.03;}
   for(const e of edges){if(!visEdge(e))continue;const a=byId.get(e.source),b=byId.get(e.target);if(!a||!b)continue;
-    const rest=e.type==='supersedes'?105:62;
+    const rest=restFor(e);
     let dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||0.001;
-    const f=(d-rest)/d*0.02;dx*=f;dy*=f;dz*=f;
+    const f=(d-rest)/d*springK(e);dx*=f;dy*=f;dz*=f;
     a.vx+=dx;a.vy+=dy;a.vz+=dz;b.vx-=dx;b.vy-=dy;b.vz-=dz;
   }
   const vis=nodes.filter(visNode);
@@ -160,7 +173,7 @@ async function load(){
   }catch(e){showStatus('Error: '+e.message);}
 }
 document.getElementById('reload').addEventListener('click',()=>{if(document.activeElement)document.activeElement.blur();load();});
-for(const tid of ['t-temp','t-ent','t-sup'])document.getElementById(tid).addEventListener('change',()=>{wakeSim();});
+for(const tid of ['t-temp','t-ent','t-sup','t-dist'])document.getElementById(tid).addEventListener('change',()=>{wakeSim();});
 function setZoom(z){zoom=Math.min(3.5,Math.max(0.35,z));}
 document.getElementById('zin').addEventListener('click',()=>setZoom(zoom*1.25));
 document.getElementById('zout').addEventListener('click',()=>setZoom(zoom/1.25));
