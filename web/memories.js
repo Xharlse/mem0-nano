@@ -6,6 +6,9 @@
   var lastCount = 0;
   var statusEl = document.getElementById('status');
   var resultsEl = document.getElementById('results');
+  var uiEdit = false;        // server flag (GET /config -> ui_edit)
+  var editingEnabled = false; // per-session toggle, only true if uiEdit
+  var currentCorrection = null;
   function $(id) { return document.getElementById(id); }
   function showStatus(msg, isError) {
     statusEl.textContent = msg || '';
@@ -62,8 +65,115 @@
       link.style.display = 'inline-block';
       link.style.marginTop = '8px';
       card.appendChild(link);
+      if (editingEnabled && uiEdit && status !== 'superseded') {
+        var fixBtn = document.createElement('button');
+        fixBtn.type = 'button';
+        fixBtn.className = 'btn';
+        fixBtn.textContent = 'Corregir…';
+        fixBtn.style.marginLeft = '8px';
+        fixBtn.style.marginTop = '8px';
+        fixBtn.addEventListener('click', function () { openCorrection(m); });
+        card.appendChild(fixBtn);
+      }
       resultsEl.appendChild(card);
     });
+  }
+  function openCorrection(m) {
+    var meta = m.metadata || {};
+    var rev = parseInt(meta.rev, 10) || 1;
+    currentCorrection = { id: m.id, rev: rev };
+    var textEl = $('correction-text'), noteEl = $('correction-note');
+    var warnEl = $('correction-warning'), errEl = $('correction-error');
+    if (textEl) textEl.value = m.memory || '';
+    if (noteEl) noteEl.value = '';
+    if (errEl) errEl.textContent = '';
+    if (warnEl) {
+      warnEl.textContent = 'This creates rev ' + (rev + 1) + ' and retires the current row (status=superseded, valid_until set). The old text stays in the lineage; nothing is overwritten.';
+    }
+    var dlg = $('correction-dialog');
+    if (dlg && !dlg.open && dlg.showModal) dlg.showModal();
+  }
+  async function loadEditConfig() {
+    try {
+      var cfg = await UI.fetchJson('/config');
+      uiEdit = !!(cfg.result && cfg.result.ui_edit);
+    } catch (e) { uiEdit = false; }
+    if (!uiEdit) return;
+    var bar = $('edit-bar');
+    if (bar) bar.hidden = false;
+    var foot = document.getElementById('app-foot');
+    if (foot) foot.textContent = 'mem0-nano · editing enabled (MEM0_UI_EDIT=1) · REST API with Bearer auth';
+    var intro = $('memories-intro');
+    if (intro) intro.textContent = 'Browse the contents of the memory. Editing is enabled on this server after you turn it on below; corrections keep full history. Click "Chain (lineage)" to view a fact\'s lineage.';
+  }
+  function wireEditing() {
+    var toggle = $('edit-toggle');
+    if (toggle) {
+      toggle.addEventListener('click', function () {
+        if (!uiEdit) return;
+        var stateEl = $('edit-state');
+        if (editingEnabled) {
+          editingEnabled = false;
+          toggle.textContent = 'Enable editing';
+          if (stateEl) stateEl.textContent = 'Editing is off for this session.';
+        } else {
+          if (!window.confirm('Enable editing for this session? Corrections will create a new revision and retire the current memory.')) return;
+          editingEnabled = true;
+          toggle.textContent = 'Disable editing';
+          if (stateEl) stateEl.textContent = 'Editing enabled for this session.';
+        }
+        load();
+      });
+    }
+    var form = $('correction-form');
+    if (form) {
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (!currentCorrection) return;
+        var textEl = $('correction-text'), noteEl = $('correction-note');
+        var errEl = $('correction-error'), saveBtn = $('correction-save');
+        var text = textEl ? textEl.value.trim() : '';
+        var note = noteEl ? noteEl.value.trim() : '';
+        if (!text) { if (errEl) errEl.textContent = 'Corrected text must not be empty.'; return; }
+        if (errEl) errEl.textContent = '';
+        if (saveBtn) saveBtn.disabled = true;
+        try {
+          var body = note ? { text: text, note: note } : { text: text };
+          var data = await UI.fetchJson('/memories/' + encodeURIComponent(currentCorrection.id) + '/corrections', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+          var dlg = $('correction-dialog');
+          if (dlg && dlg.open && dlg.close) dlg.close();
+          var holder = $('edit-result');
+          if (holder) {
+            holder.textContent = '';
+            var msg = document.createElement('div');
+            msg.className = 'banner';
+            msg.textContent = 'Correction saved as a new revision. ';
+            var a = document.createElement('a');
+            a.href = '/ui/graph?id=' + encodeURIComponent(data.id || '');
+            a.textContent = 'View chain (lineage)';
+            msg.appendChild(a);
+            holder.appendChild(msg);
+          }
+          showStatus('Correction saved.');
+          load();
+        } catch (ex) {
+          if (errEl) errEl.textContent = 'Error: ' + ex.message + (ex.status === 403 ? ' — editing is disabled on the server.' : '');
+        } finally {
+          if (saveBtn) saveBtn.disabled = false;
+        }
+      });
+    }
+    var cancelBtn = $('correction-cancel');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', function () {
+        var dlg = $('correction-dialog');
+        if (dlg && dlg.open && dlg.close) dlg.close();
+      });
+    }
   }
   function pageInfo() {
     var txt = 'Page ' + (Math.floor(offset / PAGE) + 1) + (lastCount > 0 ? ' · ' + lastCount + ' result(s) on this page' : '');
@@ -166,6 +276,8 @@
     });
   });
   $('uid').addEventListener('change', function () { fillDatalists(); });
+  wireEditing();
+  loadEditConfig();
   fillDatalists();
   load();
 })();

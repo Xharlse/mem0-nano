@@ -220,6 +220,12 @@ class TestApiCorrectionsDisabled(unittest.TestCase):
                         {"text": f"El puerto de {user} es 9000."})
         self.assertEqual(status, 403)
         self.assertEqual(r.get("detail"), "ui_edit_disabled")
+        # The edit bar ships hidden; memories.js only unhides it when
+        # /config reports ui_edit=true, and correction buttons need the
+        # per-session toggle on top of that.
+        with urllib.request.urlopen(API + "/ui/memories", timeout=30) as resp:
+            html = resp.read().decode("utf-8")
+        self.assertIn('id="edit-bar" class="card edit-bar" hidden', html)
 
 
 @unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
@@ -267,6 +273,23 @@ class TestApiCorrections(unittest.TestCase):
                         {"text": "El puerto usa api_key=abcd1234xyzsecret"})
         self.assertEqual(status, 400)
         self.assertIn("secret", r.get("detail", ""))
+
+    def test_ui_edit_assets(self):
+        with urllib.request.urlopen(API + "/ui/memories", timeout=30) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+        self.assertIn('id="edit-bar"', html)
+        self.assertIn('id="correction-dialog"', html)
+        self.assertIn('id="edit-toggle"', html)
+        self.assertIn("Enable editing", html)
+        self.assertIn('id="app-foot"', html)
+        with urllib.request.urlopen(API + "/ui/static/memories.js", timeout=30) as resp:
+            js = resp.read().decode("utf-8")
+        self.assertIn("/corrections", js)
+        self.assertIn("ui_edit", js)
+        self.assertIn("Enable editing", js)
+        self.assertIn("editingEnabled", js)
+        self.assertNotIn("innerHTML", js)
 
 
 @unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
