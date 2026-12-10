@@ -1,276 +1,149 @@
 # mem0-nano
 
-Self-hosted memory service (Mem0 + llama.cpp router): FastAPI + Mem0, Chroma
-for storage, and a single llama.cpp router container serving both a chat
-model and an embedding model. Two deployment profiles share this codebase:
-the public **standalone** profile (empty, local-only, Compose project
-`mem0-nano-standalone`) and a private **production** profile driven by a
-gitignored `mem0-nano.local.toml` overlay. See
-[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+[![CI](https://github.com/Xharlse/mem0-nano/actions/workflows/ci.yml/badge.svg)](https://github.com/Xharlse/mem0-nano/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Xharlse/mem0-nano)](https://github.com/Xharlse/mem0-nano/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Services
+**A private, self-hosted memory for your AI agents — running entirely on your own machine.**
 
-| Container               | Purpose                                   | Endpoint                   |
-| ----------------------- | ----------------------------------------- | -------------------------- |
-| `<project>-llamacpp`    | llama.cpp router: LFM3-1.7B + nomic-embed | `http://llama-router:8080` |
-| `<project>-api`         | Mem0 REST API                             | `http://localhost:8000`    |
+Your coding agent forgets everything between sessions. Cloud memory APIs fix that by sending your context to somebody else's server, on their meter. `mem0-nano` takes the other road: a small, opinionated [Mem0](https://github.com/mem0ai/mem0) deployment that runs **100% locally** — one Docker Compose stack, a CPU-only llama.cpp router serving both the chat and embedding models, no cloud keys, no telemetry, no per-token bill.
 
-`<project>` is `mem0-nano` (production) or `mem0-nano-standalone`.
-The router loads both models at startup (`--models-max 2`) and routes by the
-`model` field in each request. Mem0 uses the OpenAI-compatible provider for
-both the LLM and the embedder, pointed at the same `/v1` base URL. Chroma
-stores data in the profile's data dir (`./mem0_data-standalone` by default,
-`./mem0_data` for production).
+![mem0-nano dashboard: totals, projects, hosts, agents, activity and system health at a glance](docs/images/dashboard.jpg)
 
-## Models
+## Why you'll love it
 
-`llama_models/models.ini` defines the presets:
+- **Your memories never leave home.** Extraction and embeddings run on your CPU with local GGUF models. Nothing is phoned in.
+- **Built for small models, not just big ones.** The extraction pipeline is tuned for a 1.7B model: short bilingual (English/Spanish) prompts, deterministic dedupe, literal guards and an anti-hallucination filter that drops "facts" the model invented. It ships with a benchmark suite so you can measure it yourself.
+- **Corrections keep their history.** Facts are append-only: a correction supersedes the old memory instead of overwriting it, with `rev`, `valid_from`/`valid_until`, lineage endpoints and `as_of` time-travel queries. You can always answer "what did you believe last month?"
+- **One memory, every agent, every machine.** Anything that can call an MCP bridge or a REST endpoint shares the same store — host/agent/OS are kept as audit metadata, not as silos.
+- **A UI worth opening.** Read-only dashboard, memory browser, revision-chain viewer and a 3D constellation map — no build step, no CDN, no tracking.
+- **Safe by default.** Bearer-token auth, loopback binding, optional LAN/Tailscale modes, secret-shaped text rejected on write, and a first-run token generated from the UI only on an empty, local-only instance.
 
-- `lfm3-1.7b` — chat/extraction, `reasoning = off` (otherwise LFM3 returns
-  empty `content` and only `reasoning_content`).
-- `nomic-embed-text-v1.5` — embeddings, `embeddings = true`,
-  `pooling = mean`, 768 dimensions.
+| | Cloud memory APIs | Generic self-hosting | mem0-nano |
+|---|---|---|---|
+| Data stays on your hardware | No | Yes | **Yes** |
+| LLM/embedding bill | Per token | Your choice | **Zero (local CPU models)** |
+| Tuned for a 1.7B CPU model | — | Rarely | **Yes — measured with `bench/`** |
+| Bilingual EN/ES extraction | Varies | DIY | **Built in** |
+| Corrections keep full history + `as_of` | Varies | DIY | **Built in** |
+| Dashboard, graph & map included | Sometimes | DIY | **Yes, read-only `/ui`** |
+| One-command Docker stack | — | Sometimes | **Yes** |
 
-Expected files:
+## Quick start
 
-- `./llama_models/LFM3-1.7B-Q4_K_M.gguf`
-- `./llama_models/nomic-embed-text-v1.5.Q8_0.gguf`
+You need Docker and about 8 GB of RAM. Download the two model files into `llama_models/`:
 
-## Start
-
-Standalone (empty, local-only; first run offers a token in the UI):
+| File | Role |
+|---|---|
+| `LFM3-1.7B-Q4_K_M.gguf` | Chat/extraction (`lfm3-1.7b`, reasoning off) |
+| `nomic-embed-text-v1.5.Q8_0.gguf` | Embeddings (768-dim, mean pooling) |
 
 ```bash
 cp .env.example .env
-./scripts/up.sh
-docker compose ps
+./scripts/up.sh            # applies mem0-nano.toml, then docker compose up -d --build
 curl -s http://127.0.0.1:8000/health
 ```
 
-`scripts/up.sh` applies `mem0-nano.toml` into `.env` and then runs Compose.
-Set `network.mode` (`local` | `lan` | `tailscale` | `lan+tailscale`) in the
-TOML and run `./scripts/network.sh apply` for LAN/Tailscale exposure; see
-[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+Open **http://127.0.0.1:8000/ui** — on first run (empty store, local only) the UI offers **Generate access token**; save it (it's shown once) and you're in. The server embeds the token in the UI afterwards, so browsing needs no copy-paste.
 
-## Tailscale access
-
-With `network.mode = "tailscale"`, only `127.0.0.1:8000` is published and
-Tailscale Serve exposes it over tailnet-only HTTPS:
-
-- URL: `https://<host>.ts.net:8443` (configurable port; interactive
-  docs are disabled, `/docs` returns 404)
-- Apply: `./scripts/network.sh apply`
-- Status: `./scripts/network.sh status` (or `tailscale serve status`)
-- Disable: `./scripts/network.sh off`
-
-The hostname root (`:443`) is never touched (it stays assigned to other
-local services). ufw allows TCP 8443 only from the Tailscale CIDR
-`100.64.0.0/10` on the production host.
-
-## Authentication
-
-Deployment/auth modes live in `mem0-nano.toml` (`auth.mode`:
-`bootstrap` | `required` | `disabled`); `scripts/config.py apply` writes
-the managed block into `.env`. When a token is configured it is required
-on every endpoint except `/health`, `/config` and `/bootstrap/*`.
-
-- **Standalone first run** (`bootstrap`): with no token and no memories,
-  open `/ui` and use **Generate access token**. The token is stored in the
-  data dir (`auth_token`, mode 600), activated immediately and shown once.
-  Guards: loopback/local host only, no proxy headers, empty store.
-- **Production / required**: set `MEM0_API_KEY` in `.env` (mode `600`,
-  usually injected from `auth.secret_file` by `config.py`) or
-  `openssl rand -hex 24`. The server fails fast without a token.
-
-`GET /health` reports the mode without secrets:
-
-```json
-{"status": "ok", "auth_enabled": true, "profile": "production", "default_user": "me", "network_mode": "tailscale", "auth_mode": "required"}
-```
-
-## API
+Daily drivers:
 
 ```bash
-curl -s http://localhost:8000/health
+docker compose ps                 # service state
+./scripts/backup.sh               # consistent, stop-and-archive backup of the data dir
+./scripts/network.sh status       # profile / bind / Tailscale Serve / token state
+docker compose down               # stop everything
+```
 
+## See your memory, literally
+
+_Screenshots below are from a demo instance seeded with sample memories._
+
+![3D memory map: memories and entities clustered by project](docs/images/map.jpg)
+
+The map plots every memory against the concrete entities it mentions — paths, ports, versions, URLs — with revision edges between a fact and its corrections. No LLM-inferred relations: if it's drawn, it's stored.
+
+![Memory browser with semantic search and chain links](docs/images/memories.jpg)
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[AI agent<br/>OpenCode, Hermes, your script...] -->|MCP bridge / REST| B[mem0-nano API<br/>FastAPI + bearer auth]
+    B --> C[Extraction<br/>EN/ES prompts, dedupe,<br/>anti-hallucination filter]
+    C --> D[(Chroma + revision graph<br/>append-only, supersession chains)]
+    B -->|semantic search| D
+    D --> E[Read-only UI<br/>dashboard · memories · graph · map]
+    B -.->|chat + embeddings| F[llama.cpp router<br/>LFM3-1.7B + nomic-embed, CPU]
+    C -.-> F
+```
+
+1. An agent stores a fact (`POST /add`, returns `202` + `task_id`; poll `GET /tasks/<id>`).
+   Writes run one at a time in a durable background queue, so the little CPU model never gets concurrent extraction calls.
+2. With `infer: true` the own pipeline (`extract.py`) pulls durable facts out of the text; with `infer: false` the text is stored literally — perfect for exact paths and commands.
+3. Search (`POST /search`) is semantic, with optional `host`/`project`/`as_of` filters. Filters come from the request body only: a memory saved from your laptop is visible from your server unless you explicitly filter by host.
+
+```bash
 curl -s -X POST http://localhost:8000/add \
   -H "Authorization: Bearer $MEM0_API_KEY" \
   -H 'Content-Type: application/json' \
-  -H 'X-Client-Host: my-laptop' \
-  -H 'X-Client-Agent: opencode' \
-  -H 'X-Client-OS: linux' \
-  -d '{"text": "I prefer dark roast coffee and live in Berlin.", "user_id": "me"}'
+  -H 'X-Client-Host: my-laptop' -H 'X-Client-Agent: opencode' \
+  -d '{"text": "The staging database is PostgreSQL 17 on port 5433, migrated with make db-migrate."}'
 
 curl -s -X POST http://localhost:8000/search \
-  -H "Authorization: Bearer $MEM0_API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"query": "What coffee do I like?", "user_id": "me", "agent_id": "opencode", "host": "my-laptop", "limit": 5}'
-
-# task status (poll after /add)
-curl -s http://localhost:8000/tasks/<task_id> \
-  -H "Authorization: Bearer $MEM0_API_KEY"
-
-# list and delete memories
-curl -s "http://localhost:8000/memories?user_id=me&limit=100" \
-  -H "Authorization: Bearer $MEM0_API_KEY"
-curl -s -X DELETE http://localhost:8000/memories/<memory_id> \
-  -H "Authorization: Bearer $MEM0_API_KEY"
-curl -s -X POST http://localhost:8000/memories/delete \
-  -H "Authorization: Bearer $MEM0_API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"ids": ["<id-1>", "<id-2>"]}'
+  -H "Authorization: Bearer $MEM0_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"query": "Where does staging Postgres listen?", "limit": 5}'
 ```
 
-`/add` returns `202 {"status": "queued", "task_id": "...", "status_url": "/tasks/<task_id>"}`.
-Writes run one at a time in a background worker so `lfm3-1.7b` never receives
-concurrent extraction calls. `GET /tasks/{task_id}` reports `queued`, `running`,
-`completed` or `failed`, plus `result_count`, `latency_ms` and the mem0 events
-(`ADD` / `UPDATE` / `DELETE` / `NOOP`) with their memory ids. The same data is in
-the JSON logs.
+Prefer MCP? The repo ships the bridge in [`clients/mem0_mcp_bridge.py`](clients/mem0_mcp_bridge.py) (`add_memory`, `search_memory`, `get_task`, `list_memories`, `update_memory`, `get_lineage`, `delete_memories`); `scripts/client-config.py` resolves your server URL — tailnet name or loopback — and writes `~/.config/mem0-nano/client.env`. Step-by-step setup for OpenCode/Hermes: [`INSTALL_MEM0_BRIDGE.md`](INSTALL_MEM0_BRIDGE.md).
 
-Add options:
+## Corrections are history, not overwrites
 
-- `infer` (default `true`): let the LLM extract atomic facts.
-- `infer: false`: store the text literally (no extraction). Use it for exact
-  paths, commands or facts the small model tends to paraphrase.
-- `prompt`: extra extraction instructions. When `infer` is true and no prompt is
-  given, the server appends `DEFAULT_EXTRACTION_PROMPT`, which tells the model to
-  extract only facts from the **new** text and not to repeat existing memories.
-
-Both endpoints default `user_id` to the profile's `default_user` (`me` in standalone; see `mem0-nano.toml`). `X-Client-Host`,
-`X-Client-Agent` and `X-Client-OS` fill in `metadata.host`, `agent_id` and
-`metadata.os` when not provided in the body. These headers are audit metadata
-only: **search filters come exclusively from the JSON body**. A memory saved
-from one host/agent is visible from every host/agent unless the caller passes
-`agent_id` or `host` explicitly. This keeps memory shared across devices instead
-of silently filtering it per machine.
-
-`host` is stored in Chroma metadata, so `POST /search` can filter on it (for
-example `{"host": "my-laptop"}` for machine-local paths or hardware).
-
-Interactive docs are disabled (`docs_url=None`); use the REST endpoints above.
-
-## Web UI (`/ui`, mem0-nano)
-
-Read-only multipage interface with a shared shell and persistent top tabs
-(dark theme, no build step, no CDN; assets in `web/`, versioned by hash):
-
-- `GET /ui` — dashboard: KPIs (totals, active/superseded, legacy, projects,
-  hosts, agents), donut, bars per project/host/agent, 14-day activity, top
-  entities, data-quality flags and system/task metrics. Backed by
-  `GET /stats` (auth; `stats.py` is a pure aggregator over fetched rows and
-  the in-memory task registry, and flags `truncated` at the 1000-row scan cap
-  instead of presenting partial sums as totals).
-- `GET /ui/memories` — browse/search (`POST /search` semantic or
-  `GET /memories` filtered), offset paging, links to each chain.
-- `GET /ui/graph?id=<id>` — revision-chain viewer.
-- `GET /ui/map` — framed 3D map (`?focus=<id>` selects a node); no
-  auto-rotation, simulation sleeps after settling, zoom −/+ and reset.
-- `GET /ui/docs` — static documentation (FastAPI Swagger stays disabled).
-
-UI pages embed the configured token (only reachable via tailnet/localhost)
-and are served `Cache-Control: no-store`; static assets carry an immutable
-hash-versioned cache header and never contain secrets.
-
-## Revision chains (`EXTRACT_MODE=own`)
-
-With `EXTRACT_MODE=own` (default in `.env`), `infer=true` adds go through the
-own pipeline in `extract.py` (short extraction prompt + deterministic dedupe
-against Chroma via `infer=False` storage). Corrections are append-only:
-
-- The replacement is stored as a new row (`status=active`, `rev` incremented,
-  `supersedes=<old id>`, `valid_from` set) and the old row is marked
-  `status=superseded` (`superseded_by`, `valid_until`). Legacy rows without
-  `status` count as active; there is no backfill.
-- `GET /memories?include_superseded=true` lists the whole chain;
-  `GET /memories/{id}/lineage` returns one chain in revision order (plus a
-  `truncated` flag when the 20-node walk cap or a missing link stops it).
-- `GET /` returns a small service summary (including `"ui": "/ui"`); the web
-  UI lives under `/ui/*`: `GET /ui/graph?id=<memory_id>` serves the browser
-  viewer for the revision chain (server-embedded token, tailnet/localhost
-  only; no writes from the browser).
-- `GET /ui/map` serves a 3D constellation viewer inside a framed card, fed by
-  `GET /graph/data` (auth): revision edges plus a memory↔entity bipartite
-  graph with rarity-weighted edges, clustered by project. No LLM-inferred
-  relations. Legacy `GET /graph` and `GET /map` 307-redirect to the `/ui`
-  pages, preserving the query string.
-- `GET /memories?as_of=<iso8601>` returns only rows valid at that instant
-  (invalid dates are rejected with 422). `GET /memories` also accepts
-  `offset` for paging over the filtered list; the underlying scan is capped
-  at 1000 rows and Chroma `get_all` order is not guaranteed stable, so
-  paging is best-effort beyond that.
-- Dedupe combines the embedding top-5 with a lexical scan over the active
-  rows already loaded for the chunk, so a stored duplicate/conflict outside
-  the top-5 no longer becomes a silent duplicate ADD.
-- Entities are deterministic literals (paths, ports, versions, URLs) stored
-  as a JSON string in `metadata.entities`. `ENTITY_BOOST` was measured with
-  `bench/run_search.py`: 0 and 1 both rank 6/6 entity queries first, so it
-  stays `0` (no measurable gain, less ranking distortion).
-- Crash-window repair: if the process dies between adding the new row and
-  marking the old one, `TEMPORAL_RECONCILE=1` re-marks it on the next write.
-  `bench/reconcile.py` (dry-run by default) repairs links explicitly via the
-  API; forks are reported, never auto-merged.
-- The MCP bridge exposes the temporal surface (`as_of`,
-  `include_superseded`, `offset` on search/list, and a `get_lineage` tool)
-  while keeping `infer=false` by default.
-- Rollback to in-place updates: set `EXTRACT_SUPERSEDE=inplace` in `.env` and
-  `docker compose up -d --build --no-deps --force-recreate api`. No data
-  migration is needed; superseded rows simply stay in the store. In-place
-  mode still refreshes `rev`/`entities` on the updated row.
-- Long texts are chunked with one-paragraph overlap between consecutive
-  chunks, so a correction at a chunk boundary still sees its subject.
-- The write queue is durable for queued jobs: their payloads persist in
-  `tasks.db` and are re-enqueued on restart (in-flight `running` tasks are
-  marked `interrupted`, since their commit state is unknown).
-- `PATCH /memories/{id}` enforces temporal invariants: direct
-  `metadata.supersedes` is rejected (use the top-level param), dates must
-  parse and be ordered, `superseded` requires `superseded_by`+`valid_until`,
-  and retired rows cannot be reactivated or rewritten (409).
-
-Verification: `bench/run_suite.py` (Spanish + English cases, isolated data dir),
-`bench/check_graph.py --user-id <u>` (chain invariants),
-`bench/canary_chain.py` and `bench/gate_infer.py` (10 controlled
-`infer=true` adds on a disposable user),
-`python3 -m unittest bench.tests.test_extract bench.tests.test_reconcile bench.tests.test_stats`,
-and `bench/reconcile.py --user-id <u>` (dry-run; `--apply` to repair
-supersede links via the API — forks are only reported).
-
-## Stop
+When a fact changes, mem0-nano stores the replacement as a new revision and retires the old one (`status=superseded`, `superseded_by`, `valid_until`); nothing is silently rewritten.
 
 ```bash
-docker compose down
+# What was true on 2026-01-01?
+curl -s -H "Authorization: Bearer $MEM0_API_KEY" \
+  "http://localhost:8000/memories?user_id=me&as_of=2026-01-01T00:00:00Z"
+
+# The full chain behind one memory, oldest to newest:
+curl -s -H "Authorization: Bearer $MEM0_API_KEY" \
+  "http://localhost:8000/memories/<id>/lineage"
 ```
 
-## Notes
+Crash-safety included: the write queue persists jobs in SQLite and re-enqueues them after a restart, and `TEMPORAL_RECONCILE=1` repairs the one-window crash case where a replacement landed but its predecessor wasn't retired yet.
 
-- Router mode is one entry process that spawns a child `llama-server` per
-  loaded model. RAM use is the same as separate containers (~1.25 GB total).
-- `--models-max 2` keeps both models loaded; no LRU unloading.
-- Current Mem0 rejects `embedding_model_dims` in the Chroma config; Chroma
-  infers dimensions from the first embedding (768 for nomic).
-- Nomic task prefixes are applied by wrapping the embedder: indexed memories
-  get `search_document: ` and queries get `search_query: `, without
-  duplicating a prefix that is already present.
-- Long `/add` payloads are split into chunks (`MAX_ADD_CHARS`, default 6000)
-  before extraction. `lfm3-1.7b` runs with `ctx-size = 4096` (tuned for 8 GB RAM);
-  if a chunk still hits a context error it is retried smaller and finally stored
-  with `infer=False`. Expect long writes to take minutes on 4 CPU cores.
-- Each `/add` and `/search` request emits one JSON log line to stdout with
-  `user_id`, `agent_id`, `host`, `os` and `latency_ms`. The write worker logs
-  `write_completed` or `write_failed` separately, including the per-memory
-  `events` returned by mem0.
-- The MCP bridge (`~/.local/bin/mem0_mcp_bridge.py`) exposes `add_memory`,
-  `search_memory`, `get_task`, `list_memories` and `delete_memories`. `search_memory`
-  returns top-N results with memory text, origin and `score` (default `limit=5`);
-  `local_only=true` filters by this machine's host. `add_memory` defaults to
-  `infer=false` (literal storage) and returns the `task_id`; use `infer=true` only
-  for raw text that needs extraction.
-- Why literal by default: mem0 v3 always injects the 10 nearest existing
-  memories into the extraction prompt and deduplicates only by exact hash.
-  LFM3-1.7B tends to re-emit those existing memories as new `ADD`s even with
-  `DEFAULT_EXTRACTION_PROMPT`, producing rephrased duplicates. If you need
-  reliable LLM extraction, a larger chat model is the real fix.
-- Before bulk deletions, back up with `./scripts/backup.sh`. Manually, e.g.
-  `docker run --rm -v "$PWD:/work" alpine sh -c 'cd /work && tar czf mem0_data-backup.tgz mem0_data'`
-  (the files are root-owned, so run the tar in a container).
+## Deployment profiles & network
 
+One codebase, two profiles (full reference: [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)):
+
+| | Standalone (this repo, default) | Production (private server) |
+|---|---|---|
+| Config | `mem0-nano.toml` | + gitignored `mem0-nano.local.toml` overlay |
+| Compose project | `mem0-nano-standalone` | `mem0-nano` |
+| Data | `./mem0_data-standalone` (starts empty) | `./mem0_data` |
+| Default user | `me` | set in the overlay |
+| Auth | first-run bootstrap → token in the data dir | required, injected from a secret file |
+
+Network exposure is one TOML switch — `network.mode = local | lan | tailscale | lan+tailscale` — applied with `./scripts/network.sh apply`. Loopback by default; LAN/Tailscale require a bearer token; the Tailscale port is never `443`, so it coexists with whatever else you serve.
+
+## Under the hood
+
+- **Stack:** FastAPI + Mem0 2.2.1 + Chroma, one llama.cpp router container (`--models-max 2`, ~1.25 GB RAM for both models) routing by the `model` field. Nomic `search_document:`/`search_query:` prefixes are applied at embed time.
+- **Extraction:** `EXTRACT_MODE=own` (default) uses short prompts with language auto-detection (`EXTRACT_PROMPT_LANG=auto|es|en`, prompt `v6-bilingual`), top-5 embedding dedupe plus a lexical scan, and entity literals (paths/ports/versions) stored as metadata. `ENTITY_BOOST` measured neutral and stays off.
+- **Auth:** token required everywhere except `/health`, `/config`, `/bootstrap/*`; the UI is served with the embedded token and `no-store` headers, reachable only where you bind it. `GET /health` / `GET /config` report the profile without secrets. Interactive API docs are disabled on purpose.
+- **Logs:** one structured JSON line per request and per write (user/agent/host/latency/events) — `docker compose logs api` is your observability tool.
+- **Honest limits:** a 1.7B CPU model occasionally skips secondary clauses in dense paragraphs (the bench suite tolerates this by coverage ranges), long writes take minutes on 4 cores, and the `/memories` scan caps at 1000 rows (`truncated` is flagged, never hidden). The real fix for extraction quality is a bigger chat model — the pipeline is model-agnostic.
+
+## Verify it yourself
+
+```bash
+./scripts/run_checks.sh                                   # compile + unit tests (incl. config & bootstrap guards)
+EXTRACT_MODE=own bench/launch_model.sh lfm3-1.7b          # isolated bench stack on :18000/:18080
+python3 bench/run_suite.py --help                         # EN+ES behaviour suite against the bench API
+python3 bench/check_graph.py --user-id me --key "$MEM0_API_KEY"   # revision-chain invariants
+```
+
+## License
+
+MIT — see [`LICENSE`](LICENSE). Built on [Mem0](https://github.com/mem0ai/mem0), [llama.cpp](https://github.com/ggml-org/llama.cpp) and Chroma; bring your own GGUF model files.
