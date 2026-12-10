@@ -13,6 +13,8 @@ RUN pip install --no-cache-dir \
     mem0ai==2.2.1 \
     chromadb==1.5.9
 
+COPY LICENSE /app/LICENSE
+COPY THIRD_PARTY_NOTICES.md /app/THIRD_PARTY_NOTICES.md
 COPY app.py /app/app.py
 COPY deploy.py /app/deploy.py
 COPY extract.py /app/extract.py

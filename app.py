@@ -232,6 +232,10 @@ EMBEDDING_MODEL = EMBED_MODEL
 EMBEDDING_DIM = 768
 EMBEDDING_PREFIX_SCHEME = "nomic_v1(search_document/search_query)"
 PROVENANCE_VERSION = "2026-12-09"
+# Project release version (pre-1.0 scheme; see CHANGELOG.md). This is the
+# mem0-nano version reported by FastAPI and /health — NOT the mem0ai dependency
+# version, which is tracked separately as prov_mem0_version below.
+APP_VERSION = "0.2.0"
 
 
 def _utc_now() -> str:
@@ -773,7 +777,7 @@ async def lifespan(_: FastAPI):
             logger.exception("memory_close_failed", extra={"event": "memory_close_failed", "status": "error"})
 
 
-app = FastAPI(title="Mem0 + llama.cpp", version="2.2.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="mem0-nano", version=APP_VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 def require_auth(authorization: Optional[str] = Header(default=None)) -> None:
@@ -880,6 +884,7 @@ def root(response: Response) -> dict:
     response.headers["Cache-Control"] = "no-store"
     return {
         "service": "mem0-nano-api",
+        "version": APP_VERSION,
         "status": "ok",
         "auth_enabled": bool(MEM0_API_KEY),
         "profile": DEPLOY_PROFILE,
@@ -910,6 +915,7 @@ def root(response: Response) -> dict:
 def health() -> dict:
     return {
         "status": "ok",
+        "version": APP_VERSION,
         "auth_enabled": bool(MEM0_API_KEY),
         "profile": DEPLOY_PROFILE,
         "default_user": DEFAULT_USER,

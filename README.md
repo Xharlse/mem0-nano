@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Xharlse/mem0-nano/actions/workflows/ci.yml/badge.svg)](https://github.com/Xharlse/mem0-nano/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Xharlse/mem0-nano)](https://github.com/Xharlse/mem0-nano/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **A private, self-hosted memory for your AI agents — running entirely on your own machine.**
 
@@ -147,4 +147,21 @@ MEM0_TEST_API=1 MEM0_TEST_LLM=1 python3 -m unittest bench.tests.test_api.TestApi
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE). Built on [Mem0](https://github.com/mem0ai/mem0), [llama.cpp](https://github.com/ggml-org/llama.cpp) and Chroma; bring your own GGUF model files.
+Apache-2.0 — see [`LICENSE`](LICENSE). The code in this repository is original
+work built on the public APIs of [Mem0](https://github.com/mem0ai/mem0)
+(Apache-2.0), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) and
+Chroma (Apache-2.0); third-party components keep their own licenses — see
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), which also lists the model
+weights (downloaded separately, never distributed here: bring your own GGUF
+files). Mem0 is a trademark of Mem0, Inc.; this project is not affiliated
+with or endorsed by it.
+
+## Versioning
+
+`mem0-nano` is pre-1.0 and versions as `0.MINOR.PATCH` (see
+[`CHANGELOG.md`](CHANGELOG.md)): while in `0.x`, a MINOR bump may include
+breaking changes (SemVer §4). The current version is defined once as
+`APP_VERSION` in `app.py` and reported by `GET /health`; GitHub tags
+(`v0.2.0`, …) and releases follow the same scheme. Earlier `v1.0.0`/`v1.1.0`
+tags were renumbered to `v0.1.0`/`v0.2.0` — history is unchanged, only the
+tag names moved.
