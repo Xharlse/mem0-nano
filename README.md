@@ -142,6 +142,7 @@ Network exposure is one TOML switch — `network.mode = local | lan | tailscale 
 EXTRACT_MODE=own bench/launch_model.sh lfm3-1.7b          # isolated bench stack on :18000/:18080
 python3 bench/run_suite.py --help                         # EN+ES behaviour suite against the bench API
 python3 bench/check_graph.py --user-id me --key "$MEM0_API_KEY"   # revision-chain invariants
+MEM0_TEST_API=1 MEM0_TEST_LLM=1 python3 -m unittest bench.tests.test_api.TestApiPipeline -v   # add→extract→search→lineage→graph (bench LLM)
 ```
 
 ## License

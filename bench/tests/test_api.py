@@ -5,6 +5,11 @@ Run with a fresh bench API:
   EXTRACT_MODE=own bench/launch_model.sh lfm3-1.7b
   MEM0_TEST_API=1 python3 -m unittest bench.tests.test_api -v
   MEM0_TEST_API=1 MEM0_TEST_LLM=1 python3 -m unittest bench.tests.test_api -v  # + LLM case
+  # Corrections (bench must be launched with the matching MEM0_UI_EDIT):
+  MEM0_UI_EDIT=1 bench/launch_model.sh lfm3-1.7b
+  MEM0_TEST_API=1 MEM0_UI_EDIT=1 python3 -m unittest bench.tests.test_api.TestApiCorrections -v
+  MEM0_UI_EDIT=0 bench/launch_model.sh lfm3-1.7b
+  MEM0_TEST_API=1 MEM0_UI_EDIT=0 python3 -m unittest bench.tests.test_api.TestApiCorrectionsDisabled -v
 """
 import json
 import os
@@ -15,6 +20,10 @@ import urllib.request
 
 API = os.environ.get("MEM0_TEST_URL", "http://127.0.0.1:18000")
 KEY = os.environ.get("MEM0_TEST_API_KEY", "")
+# Correction tests need to know which mode the bench was launched in.
+# Accept MEM0_TEST_UI_EDIT (test-runner flag) or MEM0_UI_EDIT (bench flag),
+# mirroring how bench/launch_model.sh reads the latter.
+UI_EDIT_TEST = os.environ.get("MEM0_TEST_UI_EDIT") or os.environ.get("MEM0_UI_EDIT") or "0"
 
 
 def req(method, path, body=None):
@@ -207,8 +216,8 @@ class TestApiFast(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
-                     and os.environ.get("MEM0_TEST_UI_EDIT", "0") == "0",
-                     "disabled-edit run: MEM0_TEST_API=1 MEM0_TEST_UI_EDIT=0 vs bench with MEM0_UI_EDIT=0")
+                     and UI_EDIT_TEST == "0",
+                     "disabled-edit run: MEM0_TEST_API=1 MEM0_UI_EDIT=0 vs bench with MEM0_UI_EDIT=0")
 class TestApiCorrectionsDisabled(unittest.TestCase):
     def test_correction_403_when_ui_edit_disabled(self):
         user = f"apitest{int(time.time() * 1000)}_noedit"
@@ -229,8 +238,8 @@ class TestApiCorrectionsDisabled(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
-                     and os.environ.get("MEM0_TEST_UI_EDIT") == "1",
-                     "set MEM0_TEST_API=1 MEM0_TEST_UI_EDIT=1 vs bench with MEM0_UI_EDIT=1")
+                     and UI_EDIT_TEST == "1",
+                     "set MEM0_TEST_API=1 MEM0_UI_EDIT=1 vs bench with MEM0_UI_EDIT=1")
 class TestApiCorrections(unittest.TestCase):
     def setUp(self):
         self.user = f"apitest{int(time.time() * 1000)}_corr"
@@ -290,6 +299,61 @@ class TestApiCorrections(unittest.TestCase):
         self.assertIn("Enable editing", js)
         self.assertIn("editingEnabled", js)
         self.assertNotIn("innerHTML", js)
+
+
+@unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
+                     and os.environ.get("MEM0_TEST_LLM") == "1",
+                     "set MEM0_TEST_API=1 MEM0_TEST_LLM=1 against a bench API with LLM")
+class TestApiPipeline(unittest.TestCase):
+    """Full flow: add (infer) -> correction (infer) -> list -> search ->
+    lineage -> graph edges."""
+
+    def test_add_extract_search_lineage_graph(self):
+        user = f"pipe{int(time.time() * 1000)}"
+        add(f"El túnel de administración de {user} escucha en 127.0.0.1:8000 con lfm3-1.7b.",
+            infer=True, user=user)
+        add(f"Corrección del túnel de administración de {user}: ya no escucha en 8000; "
+            f"ahora escucha en 127.0.0.1:8787.",
+            infer=True, user=user)
+
+        status, lst = req("GET", f"/memories?user_id={user}&limit=50&include_superseded=true")
+        self.assertEqual(status, 200)
+        rows = lst["result"]["results"]
+        tunnel = [r for r in rows if "túnel" in r["memory"]]
+        active = [r for r in tunnel
+                  if ((r.get("metadata") or {}).get("status") or "active") == "active"]
+        self.assertEqual(len(active), 1, tunnel)
+        self.assertIn("8787", active[0]["memory"])
+        self.assertNotIn("8000", active[0]["memory"])
+        retired = [r for r in tunnel if r["id"] != active[0]["id"]]
+        self.assertEqual(len(retired), 1, tunnel)
+        self.assertIn("8000", retired[0]["memory"])
+
+        status, found = req("POST", "/search", {
+            "query": f"¿En qué puerto escucha el túnel de administración de {user}?",
+            "user_id": user, "limit": 5})
+        self.assertEqual(status, 200)
+        hits = found["result"]["results"]
+        self.assertTrue(
+            any("8787" in h["memory"] and isinstance(h.get("score"), (int, float))
+                for h in hits), hits)
+
+        _, lin = req("GET", f"/memories/{active[0]['id']}/lineage")
+        chain = lin["result"]["chain"]
+        self.assertEqual([n["status"] for n in chain], ["superseded", "active"])
+        self.assertEqual(lin["result"]["current_id"], active[0]["id"])
+        self.assertEqual(int(chain[-1]["rev"]), int(chain[0]["rev"]) + 1)
+
+        status, g = req("GET", f"/graph/data?user_id={user}&include_superseded=true")
+        self.assertEqual(status, 200)
+        edges = g["result"]["edges"]
+        self.assertTrue(any(
+            e["type"] == "supersedes" and e["source"] == active[0]["id"]
+            and e["target"] == retired[0]["id"] for e in edges), edges)
+        ent_edges = [e for e in edges if e["type"] == "entity"]
+        self.assertTrue(ent_edges, edges)
+        self.assertTrue(all(isinstance(e.get("weight"), (int, float)) and e["weight"] > 0
+                            for e in ent_edges), ent_edges)
 
 
 @unittest.skipUnless(os.environ.get("MEM0_TEST_API") == "1"
