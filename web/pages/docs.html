@@ -71,6 +71,7 @@ curl http://127.0.0.1:8000/health
 <ul>
 <li>Real golden <code>supersedes</code> edges from the temporal chain.</li>
 <li>Memory ↔ entity edges with weight <code>1/√df</code> (rare literals weigh more).</li>
+<li>Edge length encodes relation strength (stronger = shorter): rare entities sit close to their memories, common ones drift farther. The “Weighted distances” toggle restores the fixed-length layout for comparison.</li>
 <li>Clusters by project (real project names, nothing invented).</li>
 </ul>
 <p>The force simulation sleeps once the layout settles (260-step budget) and never rotates on its own: it only moves with your drag. Zoom with pinch/scroll or the <code>−</code>/<code>+</code> buttons, and "Reset view".</p>

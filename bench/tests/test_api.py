@@ -139,12 +139,16 @@ class TestApiFast(unittest.TestCase):
         self.assertIn('id="zin"', html)
         self.assertIn('id="zout"', html)
         self.assertIn('id="zreset"', html)
+        self.assertIn('id="t-dist"', html)
+        self.assertIn("stronger = shorter", html)
         self.assertIn("map-frame", html)  # map inside a frame
         self.assertNotIn("yaw+=0.0012", html)  # no automatic rotation
         with urllib.request.urlopen(API + "/ui/static/map.js", timeout=30) as resp:
             self.assertEqual(resp.status, 200)
             js = resp.read().decode("utf-8")
         self.assertIn("/graph/data", js)
+        self.assertIn("restFor", js)
+        self.assertIn("ENT_REST_MIN", js)
         self.assertIn("ResizeObserver", js)
         self.assertNotIn("yaw+=0.0012", js)  # no automatic rotation
         status, r = req("GET", f"/graph/data?user_id={self.user}")
