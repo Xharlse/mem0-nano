@@ -31,7 +31,7 @@ Your coding agent forgets everything between sessions. Cloud memory APIs fix tha
 
 ## Quick start
 
-You need Docker and about 8 GB of RAM. Download the two model files into `llama_models/`:
+You need Docker and **8 GB of RAM (minimum) / 16 GB (recommended)**. On Docker Desktop / WSL2 the VM shares that budget with the hypervisor, so treat 8 GB as tight there. See “Sizing & resources” in [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md). Download the two model files into `llama_models/`:
 
 | File | Role |
 |---|---|

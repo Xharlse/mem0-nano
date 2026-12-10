@@ -127,6 +127,36 @@ Extraction and adjudication prompts live in `prompts.json` at the repo root
 - Changing prompts requires rebuilding/recreating the API container
   (`./scripts/up.sh`); the file is loaded at import time, not per request.
 
+## Sizing & resources
+
+Minimum **8 GB RAM**, recommended **16 GB**. Docker Desktop / WSL2 carve a
+VM out of host RAM, so an 8 GB host is tight there even when the containers
+themselves look small.
+
+| Piece | Size / limit |
+|---|---|
+| `LFM3-1.7B-Q4_K_M.gguf` (chat/extraction) | ~1.05 GB on disk |
+| `nomic-embed-text-v1.5.Q8_0.gguf` (embeddings) | ~139 MB on disk |
+| `llama-router` `mem_limit` | `2g` (`docker-compose.yml`) |
+| `api` `mem_limit` | `512m` (`docker-compose.yml`) |
+
+Observed idle use on a running instance: `api ~150 MiB`,
+`llama-router ~886 MiB` (`docker stats`). The router peaks higher while a
+model preset loads and during extraction (KV cache grows with `ctx-size`);
+the API peaks while Chroma answers large scans. If a container is OOM-killed,
+raise its `mem_limit` in `docker-compose.yml` and recreate only that service
+(`docker compose up -d <service>`); lowering the router below ~1.25 GB will
+not hold both preset models.
+
+First lever on a modest host is CPU, not RAM: `llama_models/models.ini` sets
+`threads = 4` for `lfm3-1.7b` and `threads = 2` for the embedder. Lowering
+`threads` (and, if necessary, `ctx-size`) trades latency for headroom; expect
+writes to take minutes on a 4-core host for dense paragraphs — the write
+queue is intentionally serial so the small model never runs concurrently.
+
+Running the bench stack next to production roughly doubles router RAM use
+(two llama.cpp routers), so stop bench containers when not measuring.
+
 ## Standalone reset
 
 `./scripts/reset-standalone.sh --yes` archives `mem0_data-standalone` to
