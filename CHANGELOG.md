@@ -1,30 +1,50 @@
 # Changelog
 
-Versioning: pre-1.0 `0.MINOR.PATCH` (SemVer §4 — a MINOR bump may break).
-The current version lives in `APP_VERSION` (`app.py`); Git tags/releases
-mirror it. On 2026-12-10 the project renumbered from `v1.x` to `0.x`:
-the old `v1.0.0` tag/release became `v0.1.0`, and the old `v1.1.0` lineage
-was folded into `v0.2.0`. Commit history is unchanged — only tags moved.
+Notable changes to mem0-nano, newest first. Format follows
+[Keep a Changelog](https://keepachangelog.com/); versions follow
+[SemVer](https://semver.org/) pre-1.0 rules (`0.MINOR.PATCH` — in `0.x` a
+MINOR bump may break). The current version is `APP_VERSION` in `app.py`.
 
-## 0.2.0 — 2026-12-10
+## [0.2.0] - 2026-12-10
 
-- Deployment profiles (standalone vs. production overlay), network modes
-  (`local | lan | tailscale | lan+tailscale`) and first-run token bootstrap
-  (previously tagged `v1.1.0`).
-- README product story with real UI screenshots; sizing guidance for
-  low-RAM hosts (8 GB min / 16 GB recommended).
-- Extraction prompts moved to `prompts.json` (prompt `v6-bilingual`), loaded
-  at runtime with env override.
-- 3D memory map: edge lengths weighted by relation weight.
-- Corrections keep history: chain-preserving correction endpoint with
-  opt-in UI editing (`MEM0_UI_EDIT=1`), revision lineage and `as_of` queries.
-- add→extract→search→lineage pipeline tests against the bench LLM.
-- Project license changed MIT → Apache-2.0; added `THIRD_PARTY_NOTICES.md`
-  and ship `LICENSE` inside the Docker image.
+### Added
 
-## 0.1.0 — 2026-12-10
+- Deployment profiles: standalone defaults plus a gitignored local overlay
+  (`mem0-nano.local.toml`), applied by `scripts/config.py`.
+- Network modes (`local`, `lan`, `tailscale`, `lan+tailscale`), switched with
+  `scripts/network.sh`.
+- First-run token bootstrap in the UI for empty, local-only instances.
+- Chain-preserving correction endpoint (`POST /memories/{id}/corrections`),
+  with opt-in UI editing behind `MEM0_UI_EDIT=1`.
+- Extraction and adjudication prompts in `prompts.json` (prompt
+  `v6-bilingual`), loaded at startup; `EXTRACT_PROMPT_VERSION` still overrides.
+- End-to-end pipeline tests (add → extract → search → lineage) against the
+  bench LLM (`bench/tests/test_api.py`).
 
-- Initial public release (previously tagged `v1.0.0`): self-hosted memory
-  for AI agents — FastAPI + Mem0 2.2.1 + Chroma, CPU-only llama.cpp router
-  (LFM3-1.7B + nomic-embed-text-v1.5), bilingual EN/ES extraction pipeline,
-  append-only revision graph, read-only dashboard UI, MCP bridge.
+### Changed
+
+- Memory map: edge lengths now weighted by relation weight.
+- README rewritten around the UI screenshots, plus RAM sizing guidance
+  (8 GB minimum / 16 GB recommended, incl. Docker Desktop/WSL2).
+- Project license MIT → Apache-2.0. Added `THIRD_PARTY_NOTICES.md`; the
+  Docker image now ships `LICENSE` and the notices. No functional change.
+
+## [0.1.0] - 2026-12-10
+
+### Added
+
+- Initial public release: FastAPI API (bearer auth, sequential write queue)
+  over Mem0 2.2.1 + Chroma; CPU-only llama.cpp router (LFM3-1.7B chat,
+  nomic-embed-text-v1.5 embeddings); bilingual EN/ES extraction with dedupe
+  and anti-hallucination guards; append-only revision graph with lineage and
+  `as_of` queries; read-only web UI; MCP bridge in `clients/`.
+
+## Notes
+
+- Both versions carry the same date: pre-public development was squashed into
+  the first tag, so nothing was released incrementally before it.
+- Tags were renumbered on 2026-12-10 (`v1.0.0` → `v0.1.0`, old `v1.1.0`
+  lineage folded into `v0.2.0`). History unchanged; only tag names moved.
+
+[0.2.0]: https://github.com/Xharlse/mem0-nano/releases/tag/v0.2.0
+[0.1.0]: https://github.com/Xharlse/mem0-nano/releases/tag/v0.1.0
