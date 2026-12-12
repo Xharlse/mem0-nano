@@ -13,6 +13,7 @@ Run with a fresh bench API:
 """
 import json
 import os
+import re
 import time
 import unittest
 import urllib.error
@@ -83,6 +84,17 @@ class TestApiFast(unittest.TestCase):
         self.assertIn("__MEM0_TOKEN__", html)
         self.assertNotIn("__PAGE_CONTENT__", html)
         self.assertNotIn("__TOKEN_JSON__", html)
+        # The inline script must stay valid JS after placeholder replacement:
+        # a variable named window.__ASSET_VER__ became window.<hash> and made
+        # the whole script fail to parse, so the token and default user were
+        # never set and every UI request went out unauthenticated (401).
+        inline = re.search(r"<script>(.*?)</script>", html, re.S)
+        self.assertIsNotNone(inline)
+        inline_js = inline.group(1)
+        self.assertNotIn("__ASSET_VER__", inline_js)
+        self.assertNotRegex(inline_js, r"window\.\d")
+        self.assertIn("window.__MEM0_DEFAULT_USER__=", inline_js)
+        self.assertRegex(inline_js, r'window\.__MEM0_BUILD__="[^"]+"')
         with urllib.request.urlopen(API + "/ui/static/graph.js", timeout=30) as resp:
             self.assertEqual(resp.status, 200)
             js = resp.read().decode("utf-8")

@@ -5,6 +5,18 @@ Notable changes to mem0-nano, newest first. Format follows
 [SemVer](https://semver.org/) pre-1.0 rules (`0.MINOR.PATCH` — in `0.x` a
 MINOR bump may break). The current version is `APP_VERSION` in `app.py`.
 
+## [0.2.1] - 2026-12-11
+
+### Fixed
+
+- Web UI authentication: the inline shell script declared
+  `window.__ASSET_VER__`, and placeholder replacement rewrote the identifier
+  to `window.<hash>` (a syntax error), so the script never ran and the UI sent
+  requests without `Authorization` (401 on the dashboard; "me" as user). The
+  build marker is now `window.__MEM0_BUILD__`; `run_checks.sh` renders the
+  shell and rejects digit-prefixed globals, and `bench/tests/test_api.py`
+  asserts the inline script keeps the token and default-user assignments.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

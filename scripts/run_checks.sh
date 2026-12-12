@@ -33,6 +33,32 @@ if command -v node >/dev/null 2>&1; then
   done
 fi
 
+# UI shell: placeholder replacement must not corrupt the inline script that
+# injects the token and default user. A variable named window.__ASSET_VER__
+# became window.<hash> (invalid identifier) and broke every UI request.
+python3 - <<'PY'
+import json
+import pathlib
+import re
+
+base = pathlib.Path("web/base.html").read_text(encoding="utf-8")
+html = (
+    base.replace("__PAGE_TITLE__", "Dashboard")
+    .replace("__TOKEN_JSON__", json.dumps("token"))
+    .replace("__DEFAULT_USER_JSON__", json.dumps("user"))
+    .replace("__ASSET_VER__", "abc123")
+    .replace("__PAGE_SCRIPT_TAG__", "")
+    .replace("__PAGE_CONTENT__", "")
+)
+js = re.search(r"<script>(.*?)</script>", html, re.S).group(1)
+if re.search(r"window\.\d", js):
+    raise SystemExit(f"inline UI script corrupted by placeholder replacement: {js}")
+for needle in ("window.__MEM0_TOKEN__=", "window.__MEM0_DEFAULT_USER__="):
+    if needle not in js:
+        raise SystemExit(f"inline UI script missing {needle}")
+print("inline UI script ok")
+PY
+
 # No CDN / external URLs in the UI; no secrets in shipped assets.
 if grep -rnE 'https?://(cdn|unpkg|jsdelivr|fonts\.g|cdn\.)' web/ ; then
   echo "external CDN reference found in web/" >&2

@@ -235,7 +235,7 @@ PROVENANCE_VERSION = "2026-12-09"
 # Project release version (pre-1.0 scheme; see CHANGELOG.md). This is the
 # mem0-nano version reported by FastAPI and /health — NOT the mem0ai dependency
 # version, which is tracked separately as prov_mem0_version below.
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 
 
 def _utc_now() -> str:
